@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#120e18" />
+    <title>Bubble Between Two Hands</title>
+    <link rel="preload" href="./fonts/HankenGrotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div id="app">
+      <video id="webcam" playsinline muted autoplay></video>
+      <canvas id="stage" aria-label="Bubble Between Two Hands playfield"></canvas>
+
+      <header class="hud" id="hud" hidden>
+        <div class="hud-cluster">
+          <button type="button" class="icon-btn" id="sound-toggle" aria-pressed="true" aria-label="Mute sound">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 10v4h3.2L12 18V6L7.2 10H4z" />
+              <path class="sound-waves" d="M15.2 9.2a3.4 3.4 0 0 1 0 5.6M17.6 7a6.2 6.2 0 0 1 0 10" />
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="mode-toggle" aria-label="Switch between webcam and mouse">
+            <svg class="icon-camera" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3.5" y="7" width="13" height="10" rx="2" />
+              <path d="M16.5 10.2 20.5 8v8l-4-2.2" />
+            </svg>
+            <svg class="icon-pointer" viewBox="0 0 24 24" aria-hidden="true" hidden>
+              <path d="M6 4.5 18.5 12l-5.2 1.4L11 19.5 6 4.5z" />
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="settings-toggle" aria-expanded="false" aria-controls="settings-panel" aria-label="Feel settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6.1 6.1l1.6 1.6M16.3 16.3l1.6 1.6M17.9 6.1l-1.6 1.6M7.7 16.3l-1.6 1.6" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <aside class="settings" id="settings-panel" hidden>
+        <div class="settings-head">
+          <h2>Feel settings</h2>
+          <button type="button" class="text-btn" id="settings-close">Close</button>
+        </div>
+        <label class="slider">
+          <span>Pop threshold</span>
+          <input id="set-pop" type="range" min="1.55" max="3.1" step="0.05" value="2.25" />
+        </label>
+        <label class="slider">
+          <span>Iridescence</span>
+          <input id="set-iris" type="range" min="0.2" max="1" step="0.02" value="0.86" />
+        </label>
+        <label class="slider">
+          <span>Surface wobble</span>
+          <input id="set-wobble" type="range" min="0.15" max="1.4" step="0.05" value="0.8" />
+        </label>
+        <label class="slider">
+          <span>Background dim</span>
+          <input id="set-dim" type="range" min="0.12" max="0.78" step="0.02" value="0.46" />
+        </label>
+      </aside>
+
+      <p class="play-status" id="play-status" hidden></p>
+      <p class="hint" id="hint" hidden></p>
+
+      <section class="start" id="start">
+        <div class="start-card">
+          <h1>Bubble Between Two Hands</h1>
+          <p class="lede">Bring your hands close together and a soap bubble will bloom between your palms.</p>
+          <div class="start-actions">
+            <button type="button" class="btn primary" id="start-webcam">Start with webcam</button>
+            <button type="button" class="btn secondary" id="start-demo">Try with mouse</button>
+          </div>
+          <p class="status" id="start-status" role="status"></p>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

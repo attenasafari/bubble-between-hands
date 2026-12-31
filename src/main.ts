@@ -1,0 +1,236 @@
+import "./style.css";
+import { BubbleAudio } from "./audio.ts";
+import { BubbleWorld, hintFor } from "./bubble.ts";
+import { DemoHands } from "./demo.ts";
+import { HandTracker } from "./hands.ts";
+import { drawIdlePreview, drawScene } from "./render.ts";
+import type { PlayMode, Settings } from "./types.ts";
+
+const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
+const video = document.querySelector<HTMLVideoElement>("#webcam")!;
+const startEl = document.querySelector<HTMLElement>("#start")!;
+const hudEl = document.querySelector<HTMLElement>("#hud")!;
+const hintEl = document.querySelector<HTMLElement>("#hint")!;
+const statusEl = document.querySelector<HTMLElement>("#start-status")!;
+const playStatusEl = document.querySelector<HTMLElement>("#play-status")!;
+const settingsPanel = document.querySelector<HTMLElement>("#settings-panel")!;
+const startWebcamBtn = document.querySelector<HTMLButtonElement>("#start-webcam")!;
+const startDemoBtn = document.querySelector<HTMLButtonElement>("#start-demo")!;
+const soundBtn = document.querySelector<HTMLButtonElement>("#sound-toggle")!;
+const modeBtn = document.querySelector<HTMLButtonElement>("#mode-toggle")!;
+const settingsBtn = document.querySelector<HTMLButtonElement>("#settings-toggle")!;
+const settingsCloseBtn = document.querySelector<HTMLButtonElement>("#settings-close")!;
+const popInput = document.querySelector<HTMLInputElement>("#set-pop")!;
+const irisInput = document.querySelector<HTMLInputElement>("#set-iris")!;
+const wobbleInput = document.querySelector<HTMLInputElement>("#set-wobble")!;
+const dimInput = document.querySelector<HTMLInputElement>("#set-dim")!;
+const cameraIcon = modeBtn.querySelector<SVGElement>(".icon-camera")!;
+const pointerIcon = modeBtn.querySelector<SVGElement>(".icon-pointer")!;
+
+const maybeCtx = canvas.getContext("2d", { alpha: false });
+if (!maybeCtx) throw new Error("Canvas 2D unavailable");
+const ctx = maybeCtx;
+
+const audio = new BubbleAudio();
+const tracker = new HandTracker();
+const demo = new DemoHands();
+const world = new BubbleWorld();
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const settings: Settings = {
+  popStretch: Number(popInput.value),
+  iridescence: Number(irisInput.value),
+  wobble: Number(wobbleInput.value),
+  dim: Number(dimInput.value),
+};
+
+let mode: PlayMode = "idle";
+let width = 0;
+let height = 0;
+let lastTs = performance.now();
+let hintText = "";
+
+function resize(): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  width = window.innerWidth;
+  height = window.innerHeight;
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function setHint(text: string): void {
+  if (text === hintText) return;
+  hintText = text;
+  hintEl.textContent = text;
+}
+
+function showPlayUi(): void {
+  startEl.hidden = true;
+  hudEl.hidden = false;
+  hintEl.hidden = false;
+}
+
+function cameraErrorMessage(error: unknown): string {
+  const name = error instanceof DOMException ? error.name : "";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "Camera permission was denied. You can try with the mouse.";
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "No camera was found. You can try with the mouse.";
+  }
+  return "The camera could not start. You can try with the mouse.";
+}
+
+function showPlayStatus(text: string): void {
+  playStatusEl.hidden = false;
+  playStatusEl.textContent = text;
+  window.setTimeout(() => {
+    if (playStatusEl.textContent === text) playStatusEl.hidden = true;
+  }, 4200);
+}
+
+function syncModeButton(): void {
+  const webcam = mode === "webcam";
+  cameraIcon.toggleAttribute("hidden", webcam);
+  pointerIcon.toggleAttribute("hidden", !webcam);
+  modeBtn.setAttribute("aria-label", webcam ? "Switch to mouse" : "Switch to webcam");
+}
+
+async function beginWebcam(): Promise<void> {
+  startWebcamBtn.disabled = true;
+  startDemoBtn.disabled = true;
+  statusEl.textContent = "Starting the camera and hand tracking…";
+  try {
+    await audio.unlock();
+    await tracker.start(video);
+    mode = "webcam";
+    world.reset();
+    showPlayUi();
+    syncModeButton();
+    statusEl.textContent = "";
+  } catch (error) {
+    const message = cameraErrorMessage(error);
+    if (mode === "idle") statusEl.textContent = message;
+    else showPlayStatus(message);
+  } finally {
+    startWebcamBtn.disabled = false;
+    startDemoBtn.disabled = false;
+  }
+}
+
+async function beginDemo(): Promise<void> {
+  await audio.unlock();
+  tracker.stop(video);
+  mode = "demo";
+  world.reset();
+  demo.reset(width, height);
+  showPlayUi();
+  syncModeButton();
+  statusEl.textContent = "";
+  playStatusEl.hidden = true;
+}
+
+function canvasPoint(event: PointerEvent): { x: number; y: number } {
+  const rect = canvas.getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+function bindUi(): void {
+  startWebcamBtn.addEventListener("click", () => {
+    void beginWebcam();
+  });
+  startDemoBtn.addEventListener("click", () => {
+    void beginDemo();
+  });
+  soundBtn.addEventListener("click", () => {
+    const next = !audio.isMuted;
+    audio.setMuted(next);
+    soundBtn.setAttribute("aria-pressed", next ? "false" : "true");
+    soundBtn.setAttribute("aria-label", next ? "Unmute sound" : "Mute sound");
+  });
+  modeBtn.addEventListener("click", () => {
+    if (mode === "webcam") {
+      void beginDemo();
+    } else {
+      void beginWebcam();
+    }
+  });
+  settingsBtn.addEventListener("click", () => {
+    const open = settingsPanel.hidden;
+    settingsPanel.hidden = !open;
+    settingsBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  settingsCloseBtn.addEventListener("click", () => {
+    settingsPanel.hidden = true;
+    settingsBtn.setAttribute("aria-expanded", "false");
+  });
+  const syncSettings = (): void => {
+    settings.popStretch = Number(popInput.value);
+    settings.iridescence = Number(irisInput.value);
+    settings.wobble = Number(wobbleInput.value);
+    settings.dim = Number(dimInput.value);
+  };
+  for (const input of [popInput, irisInput, wobbleInput, dimInput]) {
+    input.addEventListener("input", syncSettings);
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (mode !== "demo") return;
+    canvas.setPointerCapture(event.pointerId);
+    const point = canvasPoint(event);
+    if (world.phase === "float" && world.pokeAt(point.x, point.y)) return;
+    demo.pointerDown(event.pointerId, point.x, point.y);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (mode !== "demo") return;
+    const point = canvasPoint(event);
+    demo.pointerMove(event.pointerId, point.x, point.y);
+  });
+  const endPointer = (event: PointerEvent): void => {
+    if (mode !== "demo") return;
+    demo.pointerUp(event.pointerId);
+  };
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+}
+
+function frame(ts: number): void {
+  const dt = Math.min(0.033, Math.max(0.001, (ts - lastTs) / 1000));
+  lastTs = ts;
+  const time = ts / 1000;
+
+  if (mode === "idle") {
+    drawIdlePreview(ctx, width, height, time);
+  } else {
+    if (mode === "webcam") tracker.update(video, width, height, dt);
+    if (mode === "demo") demo.update(width, height, dt);
+    const hands = mode === "webcam" ? tracker.hands : demo.hands;
+    world.update(hands, settings, dt, width, height, reducedMotion);
+    if (world.lastEvent === "spawn") audio.bloop();
+    if (world.lastEvent === "pop") audio.pop(world.popEnergy);
+    audio.setHold(world.phase === "held" || world.phase === "float", world.stretch, world.tension);
+    drawScene({
+      ctx,
+      width,
+      height,
+      video,
+      webcam: mode === "webcam",
+      dim: settings.dim,
+      hands,
+      world,
+      settings,
+      time,
+    });
+    setHint(hintFor(mode, hands, world));
+  }
+
+  requestAnimationFrame(frame);
+}
+
+resize();
+bindUi();
+window.addEventListener("resize", resize);
+requestAnimationFrame(frame);
