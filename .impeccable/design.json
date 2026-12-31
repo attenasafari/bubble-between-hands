@@ -1,0 +1,336 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-26T21:40:00.000Z",
+  "title": "Design System: حباب بین دو دست",
+  "extensions": {
+    "colorMeta": {
+      "glow": {
+        "role": "primary",
+        "displayName": "Soap Glow",
+        "canonical": "oklch(90.8% 0.082 210.3)",
+        "tonalRamp": ["#00111e", "#002d3a", "#004d5a", "#12707d", "#4194a2", "#68b9c8", "#8ee0ef", "#acfeff"]
+      },
+      "film-cyan": {
+        "role": "primary",
+        "displayName": "Film Cyan",
+        "canonical": "oklch(88.2% 0.127 204.6)",
+        "tonalRamp": ["#001423", "#003140", "#005361", "#007685", "#009baa", "#00c1d0", "#51e9f8", "#75ffff"]
+      },
+      "film-magenta": {
+        "role": "primary",
+        "displayName": "Film Magenta",
+        "canonical": "oklch(76.2% 0.199 338.4)",
+        "tonalRamp": ["#310025", "#550043", "#7c0065", "#a41d89", "#cd4aae", "#f771d5", "#ff98fd", "#ffb6ff"]
+      },
+      "film-violet": {
+        "role": "primary",
+        "displayName": "Film Violet",
+        "canonical": "oklch(69.9% 0.179 296.2)",
+        "tonalRamp": ["#1b004b", "#32006d", "#4f1b94", "#7044bb", "#9269e4", "#b78fff", "#ddb6ff", "#fad4ff"]
+      },
+      "film-gold": {
+        "role": "primary",
+        "displayName": "Film Gold",
+        "canonical": "oklch(89.1% 0.131 88.1)",
+        "tonalRamp": ["#200000", "#3d1a00", "#5f3a00", "#825c00", "#a78000", "#cda539", "#f5cc64", "#ffea82"]
+      },
+      "film-mint": {
+        "role": "primary",
+        "displayName": "Film Mint",
+        "canonical": "oklch(91.2% 0.140 161.3)",
+        "tonalRamp": ["#001800", "#003509", "#005728", "#007a48", "#009f6a", "#43c68e", "#70edb3", "#8fffd0"]
+      },
+      "warm": {
+        "role": "secondary",
+        "displayName": "Warm Status",
+        "canonical": "oklch(90.2% 0.076 71.1)",
+        "tonalRamp": ["#1d0200", "#3a1b00", "#5b3a0a", "#7e5c30", "#a37f52", "#c9a376", "#f1c99b", "#ffe7b7"]
+      },
+      "cream-hi": {
+        "role": "secondary",
+        "displayName": "Cream Highlight",
+        "canonical": "oklch(95.5% 0.017 76.1)",
+        "tonalRamp": ["#0f0a04", "#29231b", "#484138", "#696259", "#8c857b", "#b1aa9f", "#d8d0c5", "#f5ede2"]
+      },
+      "cream-lo": {
+        "role": "secondary",
+        "displayName": "Cream Shade",
+        "canonical": "oklch(85.2% 0.060 72.7)",
+        "tonalRamp": ["#190500", "#351e00", "#563d1b", "#785e3c", "#9d815e", "#c2a581", "#eacca6", "#ffe9c3"]
+      },
+      "cream-ink": {
+        "role": "secondary",
+        "displayName": "Cream Ink",
+        "canonical": "oklch(24.2% 0.027 50.8)",
+        "tonalRamp": ["#140803", "#2f2018", "#4e3f36", "#705f56", "#948278", "#b9a69c", "#e0cdc2", "#feeadf"]
+      },
+      "focus": {
+        "role": "secondary",
+        "displayName": "Focus Gold",
+        "canonical": "oklch(91.4% 0.111 90.3)",
+        "tonalRamp": ["#1c0300", "#381e00", "#593d00", "#7b5f00", "#a08329", "#c6a852", "#edce79", "#ffec96"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Cream Ink Light",
+        "canonical": "oklch(95.5% 0.014 74.4)",
+        "tonalRamp": ["#0f0a05", "#28231d", "#47413a", "#68625b", "#8b857d", "#b0aaa1", "#d7d0c7", "#f4ede4"]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Cream",
+        "canonical": "oklch(85.9% 0.020 72.5)",
+        "tonalRamp": ["#100a03", "#2a2319", "#494137", "#6a6257", "#8e8579", "#b3a99e", "#d9cfc3", "#f7ede0"]
+      },
+      "night": {
+        "role": "neutral",
+        "displayName": "Night",
+        "canonical": "oklch(17.4% 0.021 302.6)",
+        "tonalRamp": ["#0d0913", "#26222d", "#44404c", "#65616e", "#888391", "#ada8b6", "#d3cedd", "#f1ebfb"]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel Plum",
+        "canonical": "oklch(21.4% 0.028 303.7)",
+        "tonalRamp": ["#0e0815", "#27212f", "#453f4f", "#666071", "#8a8294", "#aea7ba", "#d5cde1", "#f2eaff"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "rgba(246, 239, 230, 0.16)",
+        "tonalRamp": ["#0f0a05", "#28231d", "#47413a", "#68625b", "#8b857d", "#b0aaa1", "#d7d0c7", "#f4ede4"]
+      },
+      "dusk": {
+        "role": "neutral",
+        "displayName": "Dusk",
+        "canonical": "oklch(26.6% 0.042 304.6)",
+        "tonalRamp": ["#0f0619", "#291f35", "#473d55", "#695d77", "#8c809b", "#b1a5c1", "#d7cbe8", "#f5e8ff"]
+      },
+      "dusk-mid": {
+        "role": "neutral",
+        "displayName": "Dusk Mid",
+        "canonical": "oklch(19.0% 0.025 303.2)",
+        "tonalRamp": ["#0d0814", "#26212e", "#453f4e", "#66606f", "#898393", "#aea7b8", "#d4cddf", "#f2ebfd"]
+      },
+      "dusk-deep": {
+        "role": "neutral",
+        "displayName": "Dusk Deep",
+        "canonical": "oklch(15.2% 0.017 295.7)",
+        "tonalRamp": ["#0c0a12", "#25222c", "#43414b", "#64616c", "#878490", "#aba9b5", "#d2cfdb", "#efecf9"]
+      },
+      "demo-sky": {
+        "role": "neutral",
+        "displayName": "Demo Sky",
+        "canonical": "oklch(26.7% 0.046 302.6)",
+        "tonalRamp": ["#0f061b", "#281e36", "#473d57", "#685d79", "#8b809d", "#b0a4c3", "#d6caea", "#f4e8ff"]
+      },
+      "demo-mid": {
+        "role": "neutral",
+        "displayName": "Demo Mid",
+        "canonical": "oklch(20.7% 0.032 300.9)",
+        "tonalRamp": ["#0d0816", "#272031", "#453f51", "#665f73", "#898297", "#aea7bc", "#d4cde3", "#f2eaff"]
+      },
+      "demo-floor": {
+        "role": "neutral",
+        "displayName": "Demo Floor",
+        "canonical": "oklch(18.0% 0.015 253.2)",
+        "tonalRamp": ["#070c11", "#1f252b", "#3d434a", "#5d646c", "#80878f", "#a4acb4", "#cad2db", "#e8eff8"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Start title only, heavy Vazirmatn over the idle bubble."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Settings panel heading."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Start lede, soft cream, generous Persian line-height."
+      },
+      "hint": {
+        "displayName": "Hint",
+        "purpose": "Bottom play hint and status-sized supporting lines."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Slider captions and the settings close control."
+      },
+      "action": {
+        "displayName": "Action",
+        "purpose": "Primary and secondary start pills."
+      }
+    },
+    "shadows": [
+      {
+        "name": "night-lift",
+        "value": "0 18px 40px rgba(6, 4, 10, 0.38)",
+        "purpose": "Shared lift under icon buttons and the settings panel."
+      },
+      {
+        "name": "cream-lift",
+        "value": "0 10px 24px rgba(231, 201, 164, 0.22)",
+        "purpose": "Warm lift under the primary start pill."
+      },
+      {
+        "name": "title-hold",
+        "value": "0 2px 22px rgba(8, 6, 12, 0.9)",
+        "purpose": "Dark text-shadow so the start title holds over the idle film."
+      },
+      {
+        "name": "lede-hold",
+        "value": "0 2px 16px rgba(8, 6, 12, 0.88)",
+        "purpose": "Dark text-shadow under the start lede."
+      }
+    ],
+    "motion": [
+      {
+        "name": "hint-fade",
+        "value": "opacity 280ms ease",
+        "purpose": "Hint text change; removed under prefers-reduced-motion."
+      },
+      {
+        "name": "hover-bright",
+        "value": "filter brightness(1.08)",
+        "purpose": "Shared hover lift on icon, text, and pill buttons."
+      },
+      {
+        "name": "film-spin",
+        "value": "conic-gradient angle = time * 0.7 + stretch",
+        "purpose": "Canvas thin-film wash rotates with bubble time and stretch."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Cream start pill for «شروع با وب‌کم».",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">شروع با وب‌کم</button>",
+      "css": ".ds-btn-primary { direction: rtl; font-family: Vazirmatn, Tahoma, sans-serif; font-weight: 650; min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px; background: linear-gradient(180deg, #f7efe4, #e7c9a4); color: #2a1c14; box-shadow: 0 10px 24px rgba(231, 201, 164, 0.22); cursor: pointer; } .ds-btn-primary:hover { filter: brightness(1.08); } .ds-btn-primary:focus-visible { outline: 2px solid #ffe08a; outline-offset: 3px; } .ds-btn-primary:disabled { opacity: 0.6; cursor: wait; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Night hairline pill for «تست با ماوس».",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">تست با ماوس</button>",
+      "css": ".ds-btn-secondary { direction: rtl; font-family: Vazirmatn, Tahoma, sans-serif; font-weight: 650; min-height: 48px; padding: 0 20px; border-radius: 999px; background: rgba(18, 14, 24, 0.55); color: #f6efe6; border: 1px solid rgba(246, 239, 230, 0.16); cursor: pointer; } .ds-btn-secondary:hover { filter: brightness(1.08); } .ds-btn-secondary:focus-visible { outline: 2px solid #ffe08a; outline-offset: 3px; } .ds-btn-secondary:disabled { opacity: 0.6; cursor: wait; }"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "44px circular corner control with a cream stroke icon.",
+      "html": "<button class=\"ds-icon-btn\" type=\"button\" aria-label=\"قطع صدا\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 10v4h3.2L12 18V6L7.2 10H4z\" /><path d=\"M15.2 9.2a3.4 3.4 0 0 1 0 5.6M17.6 7a6.2 6.2 0 0 1 0 10\" /></svg></button>",
+      "css": ".ds-icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(18, 14, 24, 0.62); box-shadow: 0 18px 40px rgba(6, 4, 10, 0.38); border: 1px solid rgba(246, 239, 230, 0.16); cursor: pointer; } .ds-icon-btn svg { width: 22px; height: 22px; fill: none; stroke: #f6efe6; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .ds-icon-btn:hover { filter: brightness(1.08); } .ds-icon-btn:focus-visible { outline: 2px solid #ffe08a; outline-offset: 3px; }"
+    },
+    {
+      "name": "Settings Panel",
+      "kind": "card",
+      "refersTo": "settings-panel",
+      "description": "Collapsible sensory panel with four live range sliders.",
+      "html": "<aside class=\"ds-settings\" dir=\"rtl\"><div class=\"ds-settings-head\"><h2>تنظیمات حس‌وحال</h2><button class=\"ds-text-btn\" type=\"button\">بستن</button></div><label class=\"ds-slider\"><span>آستانه ترکیدن</span><input type=\"range\" min=\"1.55\" max=\"3.1\" step=\"0.05\" value=\"2.25\" /></label><label class=\"ds-slider\"><span>رنگین‌کمان</span><input type=\"range\" min=\"0.2\" max=\"1\" step=\"0.02\" value=\"0.86\" /></label><label class=\"ds-slider\"><span>لرزش سطح</span><input type=\"range\" min=\"0.15\" max=\"1.4\" step=\"0.05\" value=\"0.8\" /></label><label class=\"ds-slider\"><span>تاریکی پس‌زمینه</span><input type=\"range\" min=\"0.12\" max=\"0.78\" step=\"0.02\" value=\"0.46\" /></label></aside>",
+      "css": ".ds-settings { width: min(280px, calc(100vw - 28px)); padding: 16px 16px 18px; border-radius: 18px; background: #1c1624; border: 1px solid rgba(246, 239, 230, 0.16); box-shadow: 0 18px 40px rgba(6, 4, 10, 0.38); color: #f6efe6; font-family: Vazirmatn, Tahoma, sans-serif; } .ds-settings-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; } .ds-settings h2 { margin: 0; font-size: 1.05rem; font-weight: 650; } .ds-text-btn { font: inherit; color: #d9cfc3; font-size: 0.92rem; border: 0; background: none; cursor: pointer; } .ds-text-btn:hover { filter: brightness(1.08); } .ds-text-btn:focus-visible, .ds-slider input:focus-visible { outline: 2px solid #ffe08a; outline-offset: 3px; } .ds-slider { display: grid; gap: 6px; margin-top: 12px; color: #d9cfc3; font-size: 0.92rem; } .ds-slider input[type=\"range\"] { width: 100%; accent-color: #9ef0ff; cursor: pointer; }"
+    },
+    {
+      "name": "Hint Pill",
+      "kind": "custom",
+      "refersTo": "hint",
+      "description": "Bottom-centered play hint over the night field.",
+      "html": "<p class=\"ds-hint\" dir=\"rtl\">آروم بکش تا حباب کش بیاد</p>",
+      "css": ".ds-hint { margin: 0; width: fit-content; max-width: min(36rem, calc(100vw - 32px)); padding: 8px 14px; border-radius: 999px; background: rgba(18, 14, 24, 0.5); color: #f6efe6; font-family: Vazirmatn, Tahoma, sans-serif; font-size: 0.95rem; line-height: 1.6; text-align: center; }"
+    },
+    {
+      "name": "Play Status",
+      "kind": "custom",
+      "refersTo": "play-status",
+      "description": "Warm in-play status toast under the HUD.",
+      "html": "<p class=\"ds-play-status\" dir=\"rtl\">اجازه دوربین داده نشد. می‌تونی با ماوس تست کنی.</p>",
+      "css": ".ds-play-status { margin: 0; width: fit-content; max-width: min(34rem, calc(100vw - 32px)); padding: 8px 14px; border-radius: 14px; background: rgba(28, 22, 36, 0.88); color: #ffd7a8; font-family: Vazirmatn, Tahoma, sans-serif; font-size: 0.95rem; text-align: center; }"
+    },
+    {
+      "name": "Start Overlay",
+      "kind": "custom",
+      "refersTo": "button-primary",
+      "description": "Plateless start stack: title, lede, cream primary and night secondary pills.",
+      "html": "<section class=\"ds-start\" dir=\"rtl\"><h1>حباب بین دو دست</h1><p>دو دستت را نزدیک هم بیاور تا یک حباب صابون میان کف دست‌هایت روشن شود.</p><div class=\"ds-start-actions\"><button class=\"ds-btn-primary\" type=\"button\">شروع با وب‌کم</button><button class=\"ds-btn-secondary\" type=\"button\">تست با ماوس</button></div></section>",
+      "css": ".ds-start { direction: rtl; text-align: center; width: min(34rem, 100%); padding: 24px; color: #f6efe6; font-family: Vazirmatn, Tahoma, sans-serif; background: radial-gradient(70% 55% at 50% 42%, rgba(18, 14, 24, 0.18), rgba(10, 8, 14, 0.62)); } .ds-start h1 { margin: 0 0 12px; font-size: clamp(2rem, 6vw, 3.4rem); font-weight: 720; letter-spacing: -0.03em; line-height: 1.25; text-wrap: balance; text-shadow: 0 2px 22px rgba(8, 6, 12, 0.9); } .ds-start p { margin: 0 auto 22px; max-width: 28rem; color: #d9cfc3; font-size: 1.05rem; line-height: 1.85; text-shadow: 0 2px 16px rgba(8, 6, 12, 0.88); } .ds-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; } .ds-start .ds-btn-primary { font-family: inherit; font-weight: 650; min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px; background: linear-gradient(180deg, #f7efe4, #e7c9a4); color: #2a1c14; box-shadow: 0 10px 24px rgba(231, 201, 164, 0.22); cursor: pointer; } .ds-start .ds-btn-secondary { font-family: inherit; font-weight: 650; min-height: 48px; padding: 0 20px; border-radius: 999px; background: rgba(18, 14, 24, 0.55); color: #f6efe6; border: 1px solid rgba(246, 239, 230, 0.16); cursor: pointer; } .ds-start .ds-btn-primary:hover, .ds-start .ds-btn-secondary:hover { filter: brightness(1.08); } .ds-start .ds-btn-primary:focus-visible, .ds-start .ds-btn-secondary:focus-visible { outline: 2px solid #ffe08a; outline-offset: 3px; }"
+    },
+    {
+      "name": "Soap Bubble",
+      "kind": "custom",
+      "description": "Panel stand-in for the canvas film. Play rendering uses a 72-point wobbling contour, not this circle.",
+      "html": "<div class=\"ds-bubble-stage\"><div class=\"ds-palm ds-palm-a\"></div><div class=\"ds-bubble\"></div><div class=\"ds-palm ds-palm-b\"></div></div>",
+      "css": ".ds-bubble-stage { position: relative; width: 280px; height: 180px; background: radial-gradient(120% 80% at 50% 18%, #2a2036 0%, #16111d 46%, #0c0a12 100%); display: grid; place-items: center; } .ds-bubble { width: 148px; height: 132px; border-radius: 50%; background: radial-gradient(circle at 38% 32%, rgba(255,255,255,0.28), transparent 26%), conic-gradient(from 40deg, rgba(90,240,255,0.55), rgba(255,120,220,0.55), rgba(170,130,255,0.55), rgba(255,214,110,0.5), rgba(130,255,196,0.55), rgba(90,240,255,0.55)); box-shadow: 0 0 36px rgba(190, 240, 255, 0.22); } .ds-palm { position: absolute; top: 78px; width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 244, 228, 0.72), rgba(255, 214, 170, 0.28) 40%, rgba(158, 240, 255, 0.12) 70%, transparent 100%); box-shadow: 0 0 0 1.4px rgba(255, 236, 214, 0.35); } .ds-palm-a { left: 28px; } .ds-palm-b { right: 28px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night-Room Soap Film",
+    "overview": "The play surface is a darkened room: a full-bleed mirrored webcam, or a dusk demo field when the camera is off, dimmed and vignetted until the soap film is the brightest thing in view. Chrome stays in the corners. Persian copy is warm and short. Vazirmatn carries every label. The bubble is a physical film held between two palms, with cyan, magenta, violet, gold, and mint thin-film color, a white specular arc, and a burst of iridescent droplets.\n\nDensity is sparse on purpose. The start overlay is type and two pills over the idle bubble, with no card plate. After start, three circular controls sit at the inline-start corner, a pill hint sits at the bottom, and a collapsible sensory panel is the only rectangular surface. Depth comes from the night ground, the dim wash, and canvas light, not from a stack of UI cards.",
+    "keyCharacteristics": [
+      "Full-viewport night-room canvas; the bubble is the interface",
+      "Persian RTL, Vazirmatn, warm cream ink on plum-black ground",
+      "Iridescent thin-film palette reserved for the bubble, rim, and burst",
+      "Quiet 44px circular corner controls and cream primary / night secondary pills",
+      "Live sensory sliders in one 18px panel; play never leaves the canvas"
+    ],
+    "rules": [
+      {
+        "name": "The Night Field Rule",
+        "body": "The ground stays plum-black. Chroma belongs to the soap film, the cream primary pill, and small status or focus moments.",
+        "section": "colors"
+      },
+      {
+        "name": "The Film Spectrum Rule",
+        "body": "Cyan, magenta, violet, gold, and mint appear together as thin-film light on the bubble, rim, and burst. They are not a UI rainbow for buttons or panels.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Face Rule",
+        "body": "Every UI string is Vazirmatn. Tahoma is the fallback stack, not a second voice.",
+        "section": "typography"
+      },
+      {
+        "name": "The Persian Room Rule",
+        "body": "The document is `lang=\"fa\"` and `dir=\"rtl\"`. Layout uses logical insets so corner chrome sits on the inline-start edge.",
+        "section": "typography"
+      },
+      {
+        "name": "The Atmosphere Rule",
+        "body": "Depth is dim, vignette, and canvas light. UI shadows stay soft night lifts with offset and blur; they do not become hard blocks or neon halos.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Round Chrome Rule",
+        "body": "Controls are circles or pills. The sensory panel may be a soft rectangle; the play surface does not grow a card grid.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do keep the canvas full-bleed and the bubble as the brightest object in the room.",
+      "Do set Vazirmatn on every UI string, with Persian RTL and logical corner insets.",
+      "Do paint thin-film color as cyan `#5af0ff`, magenta `#ff78dc`, violet `#aa82ff`, gold `#ffd66e`, and mint `#82ffc4`, with alpha driven by iridescence.",
+      "Do use cream pills for the primary start action and night hairline pills or 44px circles for everything quieter.",
+      "Do keep sensory tuning in the one 18px panel, live and reversible during play.",
+      "Do show a gold 2px focus outline, offset 3px, and a mouse/touch path when the camera is unavailable."
+    ],
+    "donts": [
+      "Don't introduce a dashboard, card grid, illustrated landing, or second type family.",
+      "Don't use the film spectrum as button fills, panel decoration, or page chrome.",
+      "Don't put a card plate behind the start title; the overlay is type on the night field.",
+      "Don't replace the wobbling canvas contour with a static circular mask as the play bubble.",
+      "Don't use hard offset block shadows or decorative glass blur on chrome.",
+      "Don't hide mute, focus, or the non-camera demo path."
+    ]
+  }
+}
