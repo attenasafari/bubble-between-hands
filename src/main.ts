@@ -46,6 +46,15 @@ let width = 0;
 let height = 0;
 let lastTs = performance.now();
 let hintText = "";
+const query = new URLSearchParams(location.search);
+const telemetryOn = query.has("telemetry");
+const debugOn = query.has("debug");
+const telemetryFrames: Record<string, number>[] = [];
+if (telemetryOn) {
+  (window as unknown as { __bubbleTelemetry: { frames: Record<string, number>[] } }).__bubbleTelemetry = {
+    frames: telemetryFrames,
+  };
+}
 
 function resize(): void {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -203,7 +212,7 @@ function bindUi(): void {
 }
 
 function frame(ts: number): void {
-  const dt = Math.min(0.033, Math.max(0.001, (ts - lastTs) / 1000));
+  const dt = Math.min(0.1, Math.max(0.001, (ts - lastTs) / 1000));
   lastTs = ts;
   const time = ts / 1000;
 
@@ -216,7 +225,7 @@ function frame(ts: number): void {
     world.update(hands, settings, dt, width, height, reducedMotion);
     if (world.lastEvent === "spawn") audio.bloop();
     if (world.lastEvent === "pop") audio.pop(world.popEnergy);
-    audio.setHold(world.phase === "held" || world.phase === "float", world.stretch, world.tension);
+    audio.setHold(world.phase === "held", world.stretch, world.tension);
     renderer.draw({
       width,
       height,
@@ -227,8 +236,37 @@ function frame(ts: number): void {
       world,
       settings,
       time,
+      debug: debugOn,
     });
     setHint(hintFor(mode, hands, world));
+    if (telemetryOn) {
+      const film = world.films[0];
+      telemetryFrames.push({
+        t: time,
+        dt,
+        fps: 1 / Math.max((ts - (telemetryFrames.at(-1)?.tMs ?? ts - dt * 1000)) / 1000, 0.001),
+        tMs: ts,
+        rawLx: hands[0].rawX,
+        rawLy: hands[0].rawY,
+        rawRx: hands[1].rawX,
+        rawRy: hands[1].rawY,
+        lx: hands[0].x,
+        ly: hands[0].y,
+        rx: hands[1].x,
+        ry: hands[1].y,
+        lp: hands[0].present ? 1 : 0,
+        rp: hands[1].present ? 1 : 0,
+        cx: film?.cx ?? 0,
+        cy: film?.cy ?? 0,
+        radius: film?.openness ?? 0,
+        detectLag: Math.hypot((hands[0].x ?? 0) - (hands[0].rawX ?? 0), (hands[0].y ?? 0) - (hands[0].rawY ?? 0)),
+        detectMs: tracker.lastDetectMs,
+        strain: film?.strain ?? 0,
+        tension: film?.tension ?? 0,
+        alive: film?.alive ? 1 : 0,
+      });
+      if (telemetryFrames.length > 4000) telemetryFrames.shift();
+    }
   }
 
   requestAnimationFrame(frame);

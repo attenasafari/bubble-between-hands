@@ -1,16 +1,18 @@
-import { clamp, dist, expSmooth } from "./math.ts";
-import type { ContourPoint, HandPointer, Particle, Settings } from "./types.ts";
+import { contactCentroid, facingContacts, handInsideFrame } from "./handShape.ts";
+import { clamp, dist, easeOutCubic } from "./math.ts";
+import type { ContourPoint, HandPointer, Landmark, Particle, Settings } from "./types.ts";
 
-export type FilmPhase = "none" | "held" | "float" | "burst";
+export type FilmPhase = "none" | "held" | "burst";
 export type FilmEvent = "spawn" | "pop" | null;
 
-const CONTOUR = 80;
+const CONTOUR = 112;
 
 type SoftPoint = {
   x: number;
   y: number;
   vx: number;
   vy: number;
+  wave: number;
 };
 
 export type SoapFilm = {
@@ -34,9 +36,22 @@ export type SoapFilm = {
   stretch: number;
   wobbleEnergy: number;
   rupture: number;
+  ruptureAngle: number;
+  hole: number;
   retract: number;
   age: number;
   fade: number;
+  radius: number;
+  radiusVel: number;
+  birth: number;
+  shrink: number;
+  swirl: number;
+  leftAnchorX: number;
+  leftAnchorY: number;
+  rightAnchorX: number;
+  rightAnchorY: number;
+  leftContacts: Landmark[];
+  rightContacts: Landmark[];
 };
 
 export class FilmWorld {
@@ -51,7 +66,7 @@ export class FilmWorld {
   x = 0;
   y = 0;
   private needsJoin = false;
-  private floatLife = 0;
+  private lostHold = 0;
 
   reset(): void {
     this.phase = "none";
@@ -61,7 +76,7 @@ export class FilmWorld {
     this.stretch = 1;
     this.tension = 0;
     this.needsJoin = false;
-    this.floatLife = 0;
+    this.lostHold = 0;
   }
 
   update(
@@ -72,22 +87,32 @@ export class FilmWorld {
     height: number,
     reducedMotion: boolean,
   ): void {
-    this.time += dt;
+    const step = Math.min(0.1, Math.max(0.001, dt));
+    this.time += step;
     this.lastEvent = null;
-    this.updateParticles(dt, height);
+    this.updateParticles(step, height);
 
-    const both = hands[0].present && hands[1].present;
+    const both =
+      hands[0].present &&
+      hands[1].present &&
+      handInsideFrame(hands[0], width, height) &&
+      handInsideFrame(hands[1], width, height);
     const film = this.ensureFilm();
 
     if (film.retract > 0) {
-      this.advanceRetract(film, dt);
-    } else if (this.phase === "float" && film.alive) {
-      this.drift(film, dt, width, height, reducedMotion);
+      this.advanceRupture(film, step, width, height);
     } else if (both) {
-      this.updateHeld(film, hands, settings, dt, width, reducedMotion);
-    } else if (film.alive && this.phase === "held") {
-      this.phase = "float";
-      this.floatLife = 2.4;
+      this.lostHold = 0;
+      this.updateHeld(film, hands, settings, step, width, height, reducedMotion);
+    } else if (film.alive) {
+      this.lostHold += step;
+      if (this.lostHold < 0.3) {
+        this.coast(film, step);
+      } else {
+        film.alive = false;
+        film.contour = [];
+        this.phase = "none";
+      }
     } else if (!both) {
       film.alive = false;
       this.phase = this.particles.length > 0 ? "burst" : "none";
@@ -96,8 +121,8 @@ export class FilmWorld {
     if (film.retract > 0 || this.particles.length > 0) {
       this.phase = "burst";
       this.stretch = film.alive ? film.stretch : 1;
-      this.tension = 0;
-      if (film.alive) {
+      this.tension = film.tension;
+      if (film.alive || film.retract > 0) {
         this.x = film.cx;
         this.y = film.cy;
       }
@@ -106,7 +131,7 @@ export class FilmWorld {
       this.tension = film.tension;
       this.x = film.cx;
       this.y = film.cy;
-      if (this.phase !== "float") this.phase = "held";
+      this.phase = "held";
     } else {
       this.phase = "none";
       this.stretch = 1;
@@ -127,240 +152,345 @@ export class FilmWorld {
     settings: Settings,
     dt: number,
     width: number,
+    height: number,
     reducedMotion: boolean,
   ): void {
     const left = hands[0].x <= hands[1].x ? hands[0] : hands[1];
     const right = hands[0].x <= hands[1].x ? hands[1] : hands[0];
+    const leftContacts = facingContacts(left, right);
+    const rightContacts = facingContacts(right, left);
+    const leftAnchor = contactCentroid(leftContacts);
+    const rightAnchor = contactCentroid(rightContacts);
     const gap = dist(left, right);
-    const birthGap = Math.max(78, (left.span + right.span) * 0.92);
+    const birthGap = Math.max(118, (left.span + right.span) * 1.28);
+    const paired = Math.abs(left.y - right.y) < Math.max(left.span, right.span) * 2.6;
 
-    if (this.needsJoin && gap < birthGap) this.needsJoin = false;
+    if (this.needsJoin && gap > birthGap * 1.08) this.needsJoin = false;
 
     if (!film.alive) {
-      if (!this.needsJoin && gap < birthGap && gap > 28) {
-        this.spawn(film, left, right, gap);
+      if (!this.needsJoin && paired && gap < birthGap && gap > 10) {
+        this.spawn(film, left, right, leftAnchor, rightAnchor, gap);
       }
       return;
     }
 
-    const midX = (left.x + right.x) * 0.5;
-    const midY = (left.y + right.y) * 0.5;
-    const bob = Math.sin(this.time * Math.PI * 2 * 0.28) * (reducedMotion ? 1.5 : 5.5);
-    const targetX = midX;
-    const targetY = midY + bob - 6;
-    const stiffness = reducedMotion ? 28 : 24;
-    const damping = reducedMotion ? 9 : 6.4;
-    film.vx += (targetX - film.cx) * stiffness * dt;
-    film.vy += (targetY - film.cy) * stiffness * dt;
-    film.vy -= 10 * dt;
-    film.vx *= Math.exp(-dt * damping);
-    film.vy *= Math.exp(-dt * damping);
-    film.cx += film.vx * dt;
-    film.cy += film.vy * dt;
-
-    const targetSize = clamp(gap * 0.58, 22, width * 0.48);
-    film.openness = expSmooth(film.openness, targetSize, dt, 0.26);
-    this.rebuildContour(film, left, right, settings, dt, reducedMotion);
-    this.measure(film, left, right, width, settings, dt);
-
-    const edge = Math.min(left.x, right.x, width - left.x, width - right.x);
-    const edgeLimit = width * 0.07;
-    const sepLimit = width * clamp(0.8 + (settings.popStretch - 1.55) * 0.06, 0.85, 0.9);
-    if (film.age > 0.35 && (edge < edgeLimit || gap > sepLimit)) {
-      this.pop(film, 0.55 + film.tension * 0.4, false);
+    if (!paired) {
+      this.pop(film, 0.55, true);
+      return;
     }
+
+    film.age += dt;
+    film.birth = Math.min(1, film.birth + dt / 0.055);
+    const born = easeOutCubic(film.birth);
+    film.leftContacts = leftContacts;
+    film.rightContacts = rightContacts;
+
+    const contactGap = dist(leftAnchor, rightAnchor);
+    const bob = Math.sin(this.time * Math.PI * 2 * 0.32) * (reducedMotion ? 0.5 : 1.8);
+    const targetX = (leftAnchor.x + rightAnchor.x) * 0.5;
+    const targetY = (leftAnchor.y + rightAnchor.y) * 0.5 + bob;
+    const followCenter = 1 - Math.exp(-dt * (reducedMotion ? 28 : 34));
+    const prevCx = film.cx;
+    const prevCy = film.cy;
+    film.cx += (targetX - film.cx) * followCenter;
+    film.cy += (targetY - film.cy) * followCenter;
+    film.vx = (film.cx - prevCx) / Math.max(dt, 0.001);
+    film.vy = (film.cy - prevCy) / Math.max(dt, 0.001);
+
+    const maxRadius = Math.min(width, height) * 0.38;
+    const holdRadius = Math.max(26, (left.span + right.span) * 0.34);
+    const reach = Math.max(contactGap * 0.54, gap * 0.42) + Math.min(left.span, right.span) * 0.1;
+    const targetRadius = clamp(Math.max(reach, holdRadius), 16, maxRadius) * born;
+    const prevRadius = film.radius;
+    const follow = 1 - Math.exp(-dt * 20);
+    film.radius += (targetRadius - film.radius) * follow;
+    film.radiusVel = (film.radius - prevRadius) / Math.max(dt, 0.001);
+    film.radius = Math.max(10, film.radius);
+    film.shrink = clamp((prevRadius - film.radius) / Math.max(dt, 0.001) / 180, 0, 1);
+    film.openness = film.radius;
+    film.swirl += dt * (0.35 + film.tension * 1.8);
+
+    this.stepBody(film, left, right, leftAnchor, rightAnchor, settings, dt, reducedMotion);
+    this.measure(film, left, right, width, settings);
+
+    const side = Math.min(left.x, right.x, width - left.x, width - right.x);
+    const top = Math.min(left.y, right.y);
+    const rimSide = Math.min(film.cx - film.radius, width - (film.cx + film.radius));
+    const rimTop = film.cy - film.radius;
+    const edgeLimit = Math.max(42, width * 0.08);
+    const sepLimit = width * clamp(0.78 + (settings.popStretch - 1.55) * 0.05, 0.8, 0.9);
+    if (
+      film.age > 0.06 &&
+      film.birth > 0.28 &&
+      (side < edgeLimit || top < 28 || rimSide < 8 || rimTop < 6 || gap > sepLimit)
+    ) {
+      this.pop(film, 0.62 + film.tension * 0.35, false);
+    }
+    void height;
   }
 
-  private spawn(film: SoapFilm, left: HandPointer, right: HandPointer, gap: number): void {
+  private spawn(
+    film: SoapFilm,
+    left: HandPointer,
+    right: HandPointer,
+    leftAnchor: Landmark,
+    rightAnchor: Landmark,
+    gap: number,
+  ): void {
     film.alive = true;
     film.age = 0;
     film.fade = 1;
     film.retract = 0;
-    film.cx = (left.x + right.x) * 0.5;
-    film.cy = (left.y + right.y) * 0.5;
+    film.hole = 0;
+    film.birth = 0;
+    film.cx = (leftAnchor.x + rightAnchor.x) * 0.5;
+    film.cy = (leftAnchor.y + rightAnchor.y) * 0.5;
     film.vx = 0;
     film.vy = 0;
-    film.openness = Math.max(20, gap * 0.52);
+    film.radius = Math.max(12, Math.min(gap, dist(leftAnchor, rightAnchor)) * 0.22);
+    film.radiusVel = 18;
+    film.openness = film.radius;
     film.tension = 0;
     film.stretch = 1;
+    film.shrink = 0;
     film.points = [];
     for (let i = 0; i < CONTOUR; i += 1) {
       const theta = (i / CONTOUR) * Math.PI * 2;
       film.points.push({
-        x: film.cx + Math.cos(theta) * film.openness,
-        y: film.cy + Math.sin(theta) * film.openness * 0.92,
+        x: film.cx + Math.cos(theta) * film.radius,
+        y: film.cy + Math.sin(theta) * film.radius * 0.94,
         vx: 0,
         vy: 0,
+        wave: 0,
       });
     }
     film.contour = film.points.map((point) => ({ x: point.x, y: point.y }));
-    this.floatLife = 0;
+    film.leftAnchorX = leftAnchor.x;
+    film.leftAnchorY = leftAnchor.y;
+    film.rightAnchorX = rightAnchor.x;
+    film.rightAnchorY = rightAnchor.y;
+    film.leftContacts = facingContacts(left, right);
+    film.rightContacts = facingContacts(right, left);
     this.lastEvent = "spawn";
   }
 
-  private rebuildContour(
+  private stepBody(
     film: SoapFilm,
     left: HandPointer,
     right: HandPointer,
+    leftAnchor: Landmark,
+    rightAnchor: Landmark,
     settings: Settings,
     dt: number,
     reducedMotion: boolean,
   ): void {
-    const wobble = settings.wobble * (reducedMotion ? 0.25 : 1);
-    const gap = dist(left, right);
-    const angle = Math.atan2(right.y - left.y, right.x - left.x);
-    const rx = film.openness * 1.08;
-    const ry = film.openness * (0.9 + Math.sin(this.time * 1.3) * 0.025 * wobble);
+    const wobble = settings.wobble * (reducedMotion ? 0.28 : 1);
+    const gap = dist(leftAnchor, rightAnchor);
+    const angle = Math.atan2(rightAnchor.y - leftAnchor.y, rightAnchor.x - leftAnchor.x);
+    const stretch = clamp(gap / Math.max(36, film.radius * 2.05), 1, 1.38);
+    const rx = film.radius * stretch;
+    const ry = film.radius * (1.0 - (stretch - 1) * 0.22);
     const count = film.points.length;
+    const handSpeed = Math.hypot(left.vx, left.vy) + Math.hypot(right.vx, right.vy);
+    film.wobbleEnergy = clamp(film.wobbleEnergy * Math.exp(-dt * 1.4) + handSpeed * 0.00035, 0.08, 1);
+    film.leftAnchorX = leftAnchor.x;
+    film.leftAnchorY = leftAnchor.y;
+    film.rightAnchorX = rightAnchor.x;
+    film.rightAnchorY = rightAnchor.y;
 
-    for (let i = 0; i < count; i += 1) {
-      const point = film.points[i];
-      const theta = (i / count) * Math.PI * 2;
-      const world = theta + angle;
-      const dirX = Math.cos(world);
-      const dirY = Math.sin(world);
-      const towardLeft = Math.max(0, -(dirX * Math.cos(angle) + dirY * Math.sin(angle)));
-      const towardRight = Math.max(0, dirX * Math.cos(angle) + dirY * Math.sin(angle));
-      const bulge = 1 + towardLeft * 0.08 + towardRight * 0.08;
-      const sag = Math.max(0, dirY) * film.openness * 0.06;
-      const silky =
-        Math.sin(theta * 2 + this.time * 0.7) * 0.045 +
-        Math.sin(theta * 3 - this.time * 0.45) * 0.03 +
-        Math.sin(theta * 5 + this.time * 0.32) * 0.016;
-      const breath = 1 + Math.sin(this.time * 1.15) * 0.018;
-      let tx = film.cx + dirX * rx * bulge * breath * (1 + silky * wobble);
-      let ty = film.cy + dirY * ry * breath * (1 + silky * wobble) + sag;
+    const steps = dt > 0.028 ? 2 : 1;
+    const h = dt / steps;
+    for (let step = 0; step < steps; step += 1) {
+      for (let i = 0; i < count; i += 1) {
+        const point = film.points[i];
+        const theta = (i / count) * Math.PI * 2;
+        const world = theta + angle;
+        const dirX = Math.cos(world);
+        const dirY = Math.sin(world);
+        const along = dirX * Math.cos(angle) + dirY * Math.sin(angle);
+        const breath = 1 + Math.sin(this.time * 1.05 + film.swirl) * 0.016;
+        const silky =
+          Math.sin(theta * 2 - this.time * 0.85 + film.swirl) * 0.034 +
+          Math.sin(theta * 3 + this.time * 0.52) * 0.02 +
+          Math.sin(theta * 5 - this.time * 0.31) * 0.01;
+        const wrinkle = film.shrink * Math.sin(theta * 8 + this.time * 2.2) * 0.028;
+        const wave = (silky + wrinkle) * wobble * (0.7 + film.wobbleEnergy);
+        point.wave += (wave * film.radius - point.wave) * Math.min(1, h * 5);
 
-      const push = (hand: HandPointer): void => {
-        const speed = Math.hypot(hand.vx, hand.vy);
-        if (speed < 220) return;
-        const hx = point.x - hand.x;
-        const hy = point.y - hand.y;
-        const d = Math.hypot(hx, hy) || 1;
-        if (d < film.openness * 1.15) {
-          const indent = Math.min(18, (speed - 220) * 0.02) * (1 - d / (film.openness * 1.15));
-          tx -= (hx / d) * indent;
-          ty -= (hy / d) * indent;
+        const kiss = Math.max(0, Math.abs(along) - 0.62) * film.radius * 0.08;
+        let tx = film.cx + dirX * (rx * breath + kiss) + Math.cos(world) * point.wave;
+        let ty =
+          film.cy +
+          dirY * ry * breath +
+          Math.sin(world) * point.wave +
+          Math.max(0, dirY) * film.radius * 0.04;
+
+        const open = clamp(gap / Math.max(42, (left.span + right.span) * 0.48), 0.35, 1);
+        if (along < -0.42) {
+          const contact = nearestContact(tx, ty, film.leftContacts, leftAnchor);
+          const pull = clamp((-along - 0.42) / 0.58, 0, 1) * open;
+          tx += (contact.x - tx) * (0.1 + pull * 0.34);
+          ty += (contact.y - ty) * (0.1 + pull * 0.34);
+        } else if (along > 0.42) {
+          const contact = nearestContact(tx, ty, film.rightContacts, rightAnchor);
+          const pull = clamp((along - 0.42) / 0.58, 0, 1) * open;
+          tx += (contact.x - tx) * (0.1 + pull * 0.34);
+          ty += (contact.y - ty) * (0.1 + pull * 0.34);
         }
-      };
-      push(left);
-      push(right);
 
-      if (film.tension > 0.45) {
-        const tremor = (film.tension - 0.45) * 7;
-        tx += Math.sin(this.time * 26 + i) * tremor;
-        ty += Math.cos(this.time * 22 + i * 1.2) * tremor;
+        if (film.tension > 0.38) {
+          const tremor = (film.tension - 0.38) * (reducedMotion ? 1.2 : 3.2);
+          tx += Math.sin(this.time * 26 + i * 0.7) * tremor;
+          ty += Math.cos(this.time * 23 + i * 0.9) * tremor;
+        }
+
+        point.vx += (tx - point.x) * 36 * h;
+        point.vy += (ty - point.y) * 36 * h;
+
+        const prev = film.points[(i - 1 + count) % count];
+        const next = film.points[(i + 1) % count];
+        point.vx += ((prev.x + next.x) * 0.5 - point.x) * 10 * h;
+        point.vy += ((prev.y + next.y) * 0.5 - point.y) * 10 * h;
+
+        point.vx *= Math.exp(-h * 7.2);
+        point.vy *= Math.exp(-h * 7.2);
+        point.x += point.vx * h;
+        point.y += point.vy * h;
+
+        const dx = point.x - film.cx;
+        const dy = point.y - film.cy;
+        const d = Math.hypot(dx, dy) || 1;
+        const minR = film.radius * 0.78;
+        const maxR = film.radius * 1.22;
+        if (d < minR || d > maxR) {
+          const clamped = clamp(d, minR, maxR);
+          point.x = film.cx + (dx / d) * clamped;
+          point.y = film.cy + (dy / d) * clamped;
+        }
       }
-
-      point.vx += (tx - point.x) * 14 * dt;
-      point.vy += (ty - point.y) * 14 * dt;
-      const prev = film.points[(i - 1 + count) % count];
-      const next = film.points[(i + 1) % count];
-      point.vx += ((prev.x + next.x) * 0.5 - point.x) * 10 * dt;
-      point.vy += ((prev.y + next.y) * 0.5 - point.y) * 10 * dt;
-      point.vx *= Math.exp(-dt * 6.5);
-      point.vy *= Math.exp(-dt * 6.5);
-      point.x += point.vx * dt;
-      point.y += point.vy * dt;
     }
 
+    film.restArea = Math.PI * rx * ry;
     film.contour = film.points.map((point) => ({ x: point.x, y: point.y }));
-    film.wobbleEnergy = 0.25 + Math.min(1, gap / 400) * 0.2;
   }
 
-  private measure(
-    film: SoapFilm,
-    left: HandPointer,
-    right: HandPointer,
-    width: number,
-    settings: Settings,
-    dt: number,
-  ): void {
-    film.age += dt;
+  private measure(film: SoapFilm, left: HandPointer, right: HandPointer, width: number, settings: Settings): void {
     film.area = polygonArea(film.points);
     film.perimeter = polygonPerimeter(film.points);
     const gap = dist(left, right);
     film.stretch = gap / Math.max(40, (left.span + right.span) * 0.7);
     const edge = Math.min(left.x, right.x, width - left.x, width - right.x);
-    const edgeBand = width * 0.3;
+    const edgeBand = width * 0.28;
     const edgeTension = clamp(1 - edge / edgeBand, 0, 1);
-    const sepLimit = width * clamp(0.8 + (settings.popStretch - 1.55) * 0.06, 0.85, 0.9);
-    const sepTension = clamp((gap / sepLimit - 0.62) / 0.38, 0, 1);
+    const sepLimit = width * clamp(0.78 + (settings.popStretch - 1.55) * 0.05, 0.8, 0.9);
+    const sepTension = clamp((gap / sepLimit - 0.58) / 0.42, 0, 1);
     film.tension = Math.max(edgeTension, sepTension);
     film.strain = film.tension;
   }
 
-  private drift(film: SoapFilm, dt: number, width: number, height: number, reducedMotion: boolean): void {
-    this.floatLife -= dt;
-    film.vy -= (reducedMotion ? 8 : 16) * dt;
-    film.vx += Math.sin(this.time * 1.1) * 8 * dt;
-    film.vx *= Math.exp(-dt * 0.4);
+  private coast(film: SoapFilm, dt: number): void {
     film.cx += film.vx * dt;
     film.cy += film.vy * dt;
-    film.cx = clamp(film.cx, 30, width - 30);
-    film.fade = clamp(this.floatLife / 2.4, 0, 1);
-    film.openness = expSmooth(film.openness, film.openness * 0.98, dt, 0.4);
     for (const point of film.points) {
       point.x += film.vx * dt;
       point.y += film.vy * dt;
     }
     film.contour = film.points.map((point) => ({ x: point.x, y: point.y }));
-    if (this.floatLife <= 0 || film.cy < -40 || film.cy > height + 40) {
-      this.pop(film, 0.28, true);
-    }
   }
 
   private pop(film: SoapFilm, energy: number, soft: boolean): void {
+    if (film.retract > 0) return;
     film.retract = 0.001;
-    film.rupture = Math.floor(Math.random() * Math.max(1, film.points.length));
+    film.hole = 0;
+    let best = 0;
+    let bestScore = -1;
+    for (let i = 0; i < film.points.length; i += 1) {
+      const point = film.points[i];
+      const score = Math.hypot(point.x - film.cx, point.y - film.cy);
+      if (score > bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    film.rupture = best;
+    const origin = film.points[best] ?? film;
+    film.ruptureAngle = Math.atan2(origin.y - film.cy, origin.x - film.cx);
     this.needsJoin = true;
     this.popEnergy = energy;
     this.lastEvent = "pop";
     this.phase = "burst";
-    const count = Math.round((soft ? 12 : 24) + energy * 16);
-    for (let i = 0; i < count; i += 1) {
-      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.35;
-      const speed = (soft ? 40 : 80) + Math.random() * (soft ? 80 : 180 + energy * 160);
-      const kind = i % 5 === 0 ? "spark" : i % 3 === 0 ? "mist" : "droplet";
-      this.particles.push({
-        x: film.cx,
-        y: film.cy,
-        vx: Math.cos(angle) * speed + film.vx * 0.12,
-        vy: Math.sin(angle) * speed + film.vy * 0.12 - 12,
-        life: 1,
-        maxLife: kind === "mist" ? 1.15 : 0.95,
-        size: kind === "mist" ? 6 + Math.random() * 7 : kind === "spark" ? 1.8 : 2.8 + Math.random() * 4.2,
-        hue: 168 + Math.random() * 150,
-        kind,
-      });
-    }
+    this.emitRim(film, soft ? 0.35 : 1, energy);
   }
 
-  private advanceRetract(film: SoapFilm, dt: number): void {
-    film.retract += dt * 3.6;
+  private advanceRupture(film: SoapFilm, dt: number, width: number, height: number): void {
+    film.retract += dt / 0.095;
+    film.hole = clamp(film.retract, 0, 1);
+    film.tension = Math.max(film.tension, 0.7);
+    if (film.hole < 1 && Math.floor(film.hole * 8) !== Math.floor((film.hole - dt / 0.095) * 8)) {
+      this.emitRim(film, 0.55, this.popEnergy);
+    }
+    const pull = Math.min(1, film.hole * 1.15);
     for (const point of film.points) {
-      point.x += (film.cx - point.x) * Math.min(1, film.retract);
-      point.y += (film.cy - point.y) * Math.min(1, film.retract);
+      const ang = Math.atan2(point.y - film.cy, point.x - film.cx);
+      const delta = Math.abs(wrapAngle(ang - film.ruptureAngle));
+      const inHole = delta < film.hole * Math.PI;
+      if (inHole) {
+        point.x += (film.cx - point.x) * pull * 0.35;
+        point.y += (film.cy - point.y) * pull * 0.35;
+      }
     }
     film.contour = film.points.map((point) => ({ x: point.x, y: point.y }));
+    film.fade = 1 - film.hole;
     if (film.retract >= 1) {
       film.alive = false;
       film.retract = 0;
+      film.hole = 0;
       film.contour = [];
+    }
+    void width;
+    void height;
+  }
+
+  private emitRim(film: SoapFilm, amount: number, energy: number): void {
+    const count = Math.round(18 + amount * 28);
+    for (let i = 0; i < count; i += 1) {
+      const spread = (Math.random() - 0.5) * film.hole * Math.PI * 1.4;
+      const angle = film.ruptureAngle + Math.PI + spread;
+      const rim = film.radius * (0.72 + Math.random() * 0.28);
+      const speed = 70 + Math.random() * (140 + energy * 160);
+      const mist = i % 3 === 0;
+      this.particles.push({
+        x: film.cx + Math.cos(film.ruptureAngle) * rim * 0.2 + Math.cos(angle) * rim,
+        y: film.cy + Math.sin(film.ruptureAngle) * rim * 0.2 + Math.sin(angle) * rim,
+        vx: Math.cos(angle) * speed + film.vx * 0.15,
+        vy: Math.sin(angle) * speed + film.vy * 0.15 - 20,
+        life: 1,
+        maxLife: mist ? 0.85 : 0.7 + Math.random() * 0.35,
+        size: mist ? 3.5 + Math.random() * 5 : 1.1 + Math.random() * 2.4,
+        hue: 190 + Math.random() * 40,
+        kind: mist ? "mist" : "droplet",
+      });
     }
   }
 
   private updateParticles(dt: number, height: number): void {
     for (const p of this.particles) {
       p.life -= dt / p.maxLife;
-      p.vy += (p.kind === "mist" ? 14 : 140) * dt;
-      p.vx *= Math.exp(-dt * 0.8);
+      p.vy += (p.kind === "mist" ? 28 : 220) * dt;
+      p.vx *= Math.exp(-dt * 1.1);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.y > height + 40) p.life = 0;
     }
     this.particles = this.particles.filter((p) => p.life > 0);
   }
+}
+
+function wrapAngle(value: number): number {
+  let angle = value;
+  while (angle > Math.PI) angle -= Math.PI * 2;
+  while (angle < -Math.PI) angle += Math.PI * 2;
+  return angle;
 }
 
 function createFilm(): SoapFilm {
@@ -385,10 +515,42 @@ function createFilm(): SoapFilm {
     stretch: 1,
     wobbleEnergy: 0.2,
     rupture: 0,
+    ruptureAngle: 0,
+    hole: 0,
     retract: 0,
     age: 0,
     fade: 1,
+    radius: 12,
+    radiusVel: 0,
+    birth: 0,
+    shrink: 0,
+    swirl: 0,
+    leftAnchorX: 0,
+    leftAnchorY: 0,
+    rightAnchorX: 0,
+    rightAnchorY: 0,
+    leftContacts: [],
+    rightContacts: [],
   };
+}
+
+function nearestContact(
+  x: number,
+  y: number,
+  contacts: Landmark[],
+  fallback: Landmark,
+): Landmark {
+  if (contacts.length === 0) return fallback;
+  let best = contacts[0];
+  let bestD = Infinity;
+  for (const point of contacts) {
+    const d = (point.x - x) * (point.x - x) + (point.y - y) * (point.y - y);
+    if (d < bestD) {
+      bestD = d;
+      best = point;
+    }
+  }
+  return best;
 }
 
 function polygonArea(points: { x: number; y: number }[]): number {
@@ -415,9 +577,8 @@ export function hintFor(
   world: FilmWorld,
 ): string {
   if (world.phase === "burst") return "The bubble popped. Bring both palms together to make another.";
-  if (world.phase === "float") return "The bubble slipped free and is drifting up.";
   const film = world.films[0];
-  if (film?.alive && film.tension > 0.42) return "The film is thinning near its limit. Ease back, or pull to the edge to pop.";
+  if (film?.alive && film.tension > 0.42) return "The film is thinning near the edge. Ease back, or pull to the edge to pop.";
   if (film?.alive) return "Slowly pull your hands apart. Bring them together to shrink the bubble.";
   const count = Number(hands[0].present) + Number(hands[1].present);
   if (mode === "demo") return "Drag sideways to pull the palms apart. Move toward the edges to pop.";

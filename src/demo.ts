@@ -11,6 +11,8 @@ function makeHand(x: number, y: number, span: number, tilt: number): HandPointer
   hand.span = span;
   hand.present = true;
   hand.openness = 0.85;
+  hand.rawX = x;
+  hand.rawY = y;
   fillDemoLandmarks(hand, hand.openness, tilt);
   return hand;
 }
@@ -99,6 +101,8 @@ export class DemoHands {
     const inv = 1 / Math.max(dt, 0.001);
     hand.vx = expSmooth(hand.vx, (hand.x - prevX) * inv, dt, 0.05);
     hand.vy = expSmooth(hand.vy, (hand.y - prevY) * inv, dt, 0.05);
+    hand.rawX = hand.x;
+    hand.rawY = hand.y;
     hand.present = true;
   }
 }

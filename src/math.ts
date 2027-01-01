@@ -17,6 +17,60 @@ export function expSmooth(current: number, target: number, dt: number, tau: numb
   return current + (target - current) * alpha;
 }
 
+export function easeOutCubic(t: number): number {
+  const u = 1 - clamp(t, 0, 1);
+  return 1 - u * u * u;
+}
+
+/** Adaptive low-pass: heavy smoothing at rest, low lag once the signal moves. */
+export class OneEuroFilter {
+  private x = 0;
+  private dx = 0;
+  private ready = false;
+
+  private minCutoff: number;
+  private beta: number;
+  private dCutoff: number;
+
+  constructor(minCutoff = 1.35, beta = 0.014, dCutoff = 1.0) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+  }
+
+  reset(value: number): void {
+    this.x = value;
+    this.dx = 0;
+    this.ready = true;
+  }
+
+  get value(): number {
+    return this.x;
+  }
+
+  get velocity(): number {
+    return this.dx;
+  }
+
+  filter(value: number, dt: number): number {
+    const step = Math.max(dt, 1 / 240);
+    if (!this.ready) {
+      this.reset(value);
+      return value;
+    }
+    const rawDx = (value - this.x) / step;
+    this.dx += this.alpha(this.dCutoff, step) * (rawDx - this.dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += this.alpha(cutoff, step) * (value - this.x);
+    return this.x;
+  }
+
+  private alpha(cutoff: number, dt: number): number {
+    const tau = 1 / (2 * Math.PI * Math.max(0.01, cutoff));
+    return 1 / (1 + tau / dt);
+  }
+}
+
 export function coverMap(
   nx: number,
   ny: number,

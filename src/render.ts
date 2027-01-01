@@ -12,6 +12,7 @@ export type Scene = {
   world: FilmWorld;
   settings: Settings;
   time: number;
+  debug?: boolean;
 };
 
 const VERT = `
@@ -43,9 +44,9 @@ void main() {
     color = mix(vec3(0.165, 0.125, 0.220), vec3(0.051, 0.071, 0.094), g);
     color = mix(vec3(0.165, 0.125, 0.220), color, smoothstep(0.0, 0.48, g));
   }
-  color *= 1.0 - uDim;
-  float vig = smoothstep(0.18, 0.78, length((vWorld / uRes) - vec2(0.5, 0.48)));
-  color *= 1.0 - vig * 0.55;
+  color *= 1.0 - uDim * 0.28;
+  float vig = smoothstep(0.28, 0.92, length((vWorld / uRes) - vec2(0.5, 0.48)));
+  color *= 1.0 - vig * 0.16;
   gl_FragColor = vec4(color, 1.0);
 }
 `;
@@ -59,8 +60,12 @@ uniform vec2 uVel;
 uniform float uTime;
 uniform float uTension;
 uniform float uIris;
-uniform float uOpen;
 uniform float uRadius;
+uniform float uShrink;
+uniform float uSwirl;
+uniform float uHole;
+uniform float uRupture;
+uniform float uExposure;
 varying vec2 vWorld;
 
 float hash(vec2 p) {
@@ -78,52 +83,88 @@ float noise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-vec3 interference(float thickness) {
-  float t = thickness;
-  vec3 phase = 4.0 * 3.14159265 * 1.33 * t / vec3(650.0, 532.0, 460.0);
-  vec3 band = 0.5 + 0.5 * cos(phase);
-  vec3 soap = vec3(
-    0.42 + 0.58 * band.r,
-    0.34 + 0.62 * band.g,
-    0.40 + 0.58 * band.b
-  );
-  soap = mix(soap, vec3(0.95, 0.78, 0.42), smoothstep(520.0, 280.0, t) * uTension);
-  float black = smoothstep(90.0, 28.0, t);
-  soap *= 1.0 - black * 0.72;
+vec3 wavelengthRgb(float lambda) {
+  float r = clamp(1.6 - abs(lambda - 610.0) / 70.0, 0.0, 1.0);
+  float g = clamp(1.6 - abs(lambda - 545.0) / 70.0, 0.0, 1.0);
+  float b = clamp(1.6 - abs(lambda - 460.0) / 70.0, 0.0, 1.0);
+  return vec3(r, g, b);
+}
+
+vec3 thinFilm(float thickness, float cosTheta) {
+  vec3 sum = vec3(0.0);
+  float weight = 0.0;
+  for (int i = 0; i < 8; i += 1) {
+    float lambda = 420.0 + float(i) * 38.0;
+    float phase = 4.0 * 3.14159265 * 1.33 * thickness * cosTheta / lambda;
+    float refl = 0.5 - 0.5 * cos(phase);
+    vec3 rgb = wavelengthRgb(lambda);
+    sum += rgb * refl;
+    weight += (rgb.r + rgb.g + rgb.b) / 3.0;
+  }
+  vec3 soap = sum / max(0.001, weight);
+  soap = mix(soap, vec3(0.93, 0.78, 0.46), smoothstep(540.0, 300.0, thickness) * (0.35 + uTension * 0.65));
+  float black = smoothstep(110.0, 36.0, thickness);
+  soap *= 1.0 - black * 0.78;
   return soap;
 }
 
 void main() {
   vec2 uv = vec2(vWorld.x / uRes.x, 1.0 - vWorld.y / uRes.y);
-  vec2 local = (vWorld - uCenter) / max(12.0, uRadius);
+  vec2 local = (vWorld - uCenter) / max(10.0, uRadius);
   float r = length(local);
-  float nz = sqrt(max(0.0, 1.0 - min(r, 0.98) * min(r, 0.98)));
-  float fresnel = pow(1.0 - nz, 1.7);
+  float ang = atan(local.y, local.x);
+  float delta = abs(atan(sin(ang - uRupture), cos(ang - uRupture)));
+  if (uHole > 0.001 && delta < uHole * 3.14159265) discard;
 
-  vec2 flow = local * 2.4 + uVel * 0.004 + vec2(uTime * 0.07, -uTime * 0.11);
-  float n = noise(flow) * 0.55 + noise(flow * 2.3 + 8.1) * 0.3 + noise(flow * 4.7) * 0.15;
-  float drain = smoothstep(-0.9, 1.1, local.y);
-  float thickness = 510.0 - drain * 210.0 + (n - 0.5) * 180.0 - uTension * 190.0 - uOpen * 30.0;
-  thickness += sin(local.x * 7.0 + uTime * (0.8 + uTension * 2.4)) * 28.0;
+  float nz = sqrt(max(0.0, 1.0 - min(r, 0.985) * min(r, 0.985)));
+  float fresnel = pow(1.0 - nz, 2.15);
 
-  vec2 refract = normalize(local + 0.0001) * (0.010 + fresnel * 0.028 + n * 0.008);
-  vec3 bg = texture2D(uBg, uv + vec2(refract.x, -refract.y)).rgb;
-  vec3 film = interference(thickness);
+  vec2 flow = local * 2.1 + uVel * 0.003 + vec2(cos(uSwirl), sin(uSwirl)) * 0.35;
+  flow += vec2(uTime * 0.04, -uTime * 0.07);
+  float n = noise(flow) * 0.55 + noise(flow * 2.2 + 5.7) * 0.3 + noise(flow * 4.4) * 0.15;
+  float drain = smoothstep(-0.85, 1.05, local.y);
+  float thickness = 620.0 - drain * 240.0 + (n - 0.5) * 150.0 - uTension * 280.0 - uShrink * 70.0;
+  thickness += sin(local.x * 6.0 + uSwirl * 2.0) * 22.0;
+  thickness = max(24.0, thickness);
 
-  vec3 color = mix(bg, film, (0.26 + fresnel * 0.32 + n * 0.14) * uIris);
-  color += film * (0.1 + fresnel * 0.16) * uIris;
+  vec2 dir = normalize(local + 0.0001);
+  float lens = (0.07 + fresnel * 0.13 + r * r * 0.085 + n * 0.014);
+  vec2 warp = vec2(dir.x, -dir.y) * lens;
+  vec2 uvR = clamp(uv + warp * 1.16, 0.001, 0.999);
+  vec2 uvG = clamp(uv + warp, 0.001, 0.999);
+  vec2 uvB = clamp(uv + warp * 0.84, 0.001, 0.999);
+  vec3 bg = vec3(
+    texture2D(uBg, uvR).r,
+    texture2D(uBg, uvG).g,
+    texture2D(uBg, uvB).b
+  );
+  bg = mix(bg, bg * (0.98 + uExposure * 0.08) + 0.008, 0.18);
+  vec3 film = thinFilm(thickness, max(0.18, nz));
 
-  vec2 light = normalize(vec2(-0.42, -0.78) + uVel * 0.0008);
-  float spec = pow(max(0.0, dot(normalize(vec3(local, nz + 0.15)), normalize(vec3(light, 0.85)))), 28.0);
-  color += vec3(1.0, 0.98, 0.94) * spec * 0.55;
+  float filmAmt = (0.16 + fresnel * 0.5 + n * 0.06 + uTension * 0.08) * uIris;
+  vec3 color = mix(bg, film, filmAmt);
+  color += film * fresnel * 0.18 * uIris;
 
-  float rim = smoothstep(0.78, 0.99, r);
-  color += vec3(0.95, 0.97, 1.0) * rim * 0.22;
-  color += film * rim * 0.2 * uIris;
+  vec2 light = normalize(vec2(-0.38, -0.82) + uVel * 0.0006);
+  float ndotl = max(0.0, dot(normalize(vec3(local, nz + 0.12)), normalize(vec3(light, 0.9))));
+  float spec = pow(ndotl, 110.0);
+  float bloom = pow(ndotl, 14.0);
+  color += vec3(1.0, 0.995, 0.98) * spec * (0.55 + uExposure * 0.16);
+  color += vec3(1.0, 0.98, 0.95) * bloom * 0.055;
 
-  float alpha = 0.24 + fresnel * 0.26 + rim * 0.18 + n * 0.08 + uTension * 0.08;
-  alpha *= 0.55 + uIris * 0.45;
-  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.78));
+  float rim = smoothstep(0.78, 0.995, r);
+  color += film * rim * 0.42 * uIris;
+  color *= 1.0 - smoothstep(0.35, 1.05, local.y) * 0.06;
+
+  if (uHole > 0.001) {
+    float rimHole = 1.0 - smoothstep(0.0, 0.22, delta - uHole * 3.14159265);
+    color += vec3(0.95, 0.97, 1.0) * rimHole * 0.32;
+  }
+
+  color *= 0.92 + uExposure * 0.14;
+  float alpha = 0.18 + fresnel * 0.38 + rim * 0.2 + n * 0.03;
+  alpha *= 0.78 + uIris * 0.16;
+  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.82));
 }
 `;
 
@@ -144,12 +185,12 @@ export class FilmRenderer {
   private quad: WebGLBuffer;
   private mesh: WebGLBuffer;
   private bgTex: WebGLTexture;
-  private filmTex: WebGLTexture;
   private scratch: HTMLCanvasElement;
   private scratchCtx: CanvasRenderingContext2D;
   private width = 1;
   private height = 1;
   private dpr = 1;
+  private exposure = 0.7;
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext("webgl", { alpha: false, antialias: true, premultipliedAlpha: false });
@@ -161,9 +202,8 @@ export class FilmRenderer {
     this.quad = gl.createBuffer()!;
     this.mesh = gl.createBuffer()!;
     this.bgTex = makeTexture(gl);
-    this.filmTex = makeTexture(gl);
     this.scratch = document.createElement("canvas");
-    const ctx = this.scratch.getContext("2d", { alpha: false });
+    const ctx = this.scratch.getContext("2d", { alpha: false, willReadFrequently: true });
     if (!ctx) throw new Error("Scratch canvas unavailable");
     this.scratchCtx = ctx;
     gl.disable(gl.DEPTH_TEST);
@@ -185,15 +225,19 @@ export class FilmRenderer {
     gl.viewport(0, 0, Math.floor(this.width * this.dpr), Math.floor(this.height * this.dpr));
     this.drawBackground(scene);
     if (!scene.webcam) this.drawDemoHand(scene);
-    this.captureFilmSource();
     for (const film of scene.world.films) {
-      if (film.alive && film.contour.length > 2) this.drawFilm(scene, film);
+      if ((film.alive || film.retract > 0) && film.contour.length > 2) {
+        this.drawContact(scene, film);
+        this.drawFilm(scene, film);
+        this.drawSpill(scene, film);
+      }
     }
+    if (scene.debug) this.drawDebug(scene);
     this.drawParticles(scene);
   }
 
   private uploadBackground(scene: Scene): void {
-    const maxW = 640;
+    const maxW = 960;
     const scale = Math.min(1, maxW / Math.max(1, scene.width));
     const w = Math.max(2, Math.floor(scene.width * scale));
     const h = Math.max(2, Math.floor(scene.height * scale));
@@ -208,6 +252,7 @@ export class FilmRenderer {
       ctx.scale(-1, 1);
       drawCover(ctx, scene.video, w, h);
       ctx.restore();
+      if ((scene.time * 8) % 1 < 0.2) this.sampleExposure();
     } else {
       const sky = ctx.createLinearGradient(0, 0, 0, h);
       sky.addColorStop(0, "#2a2038");
@@ -215,11 +260,21 @@ export class FilmRenderer {
       sky.addColorStop(1, "#0d1218");
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
+      this.exposure = 0.55;
     }
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.scratch);
+  }
+
+  private sampleExposure(): void {
+    const w = this.scratch.width;
+    const h = this.scratch.height;
+    const sample = this.scratchCtx.getImageData(Math.floor(w * 0.35), Math.floor(h * 0.28), 24, 18).data;
+    let sum = 0;
+    for (let i = 0; i < sample.length; i += 4) sum += (sample[i] + sample[i + 1] + sample[i + 2]) / 3;
+    this.exposure = Math.min(1, Math.max(0.28, sum / (sample.length / 4) / 255));
   }
 
   private drawBackground(scene: Scene): void {
@@ -235,12 +290,6 @@ export class FilmRenderer {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
-  private captureFilmSource(): void {
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, this.filmTex);
-    gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, Math.floor(this.width * this.dpr), Math.floor(this.height * this.dpr), 0);
-  }
-
   private drawDemoHand(scene: Scene): void {
     for (const hand of scene.hands) {
       if (!hand.present) continue;
@@ -251,6 +300,64 @@ export class FilmRenderer {
           const b = hand.landmarks[finger[i + 1]];
           this.drawCapsule(a, b, hand.span * 0.11, [0.58, 0.42, 0.36], 0.62);
         }
+      }
+    }
+  }
+
+  private drawContact(scene: Scene, film: SoapFilm): void {
+    const anchors = [
+      { x: film.leftAnchorX, y: film.leftAnchorY },
+      { x: film.rightAnchorX, y: film.rightAnchorY },
+    ];
+    for (const point of anchors) {
+      const reach = Math.max(16, film.radius * 0.22);
+      this.drawFan(circlePoints(point.x, point.y + 2, reach, 18), point.x, point.y + 2, [0.07, 0.05, 0.04], 0.16);
+      this.drawFan(circlePoints(point.x, point.y + 1, reach * 0.46, 14), point.x, point.y + 1, [0.04, 0.028, 0.022], 0.12);
+    }
+    const contacts = [...film.leftContacts, ...film.rightContacts];
+    for (const point of contacts) {
+      const near = Math.hypot(point.x - film.cx, point.y - film.cy);
+      if (Math.abs(near - film.radius) > film.radius * 0.62) continue;
+      const reach = Math.max(9, film.radius * 0.1);
+      this.drawFan(circlePoints(point.x, point.y + 1.5, reach, 12), point.x, point.y + 1.5, [0.06, 0.042, 0.034], 0.13);
+    }
+    void scene;
+  }
+
+  private drawSpill(scene: Scene, film: SoapFilm): void {
+    const gl = this.gl;
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    const phase = film.swirl * 1.7 + scene.time * 0.8;
+    const tint: [number, number, number] = [
+      0.72 + 0.22 * Math.sin(phase),
+      0.78 + 0.16 * Math.sin(phase + 2.1),
+      0.86 + 0.12 * Math.sin(phase + 4.2),
+    ];
+    const contacts = [...film.leftContacts, ...film.rightContacts];
+    for (const point of contacts) {
+      const near = Math.hypot(point.x - film.cx, point.y - film.cy);
+      const falloff = Math.max(0, 1 - Math.abs(near - film.radius) / Math.max(22, film.radius * 0.48));
+      if (falloff <= 0.08) continue;
+      const radius = Math.max(11, film.radius * 0.14) * (0.75 + falloff * 0.35);
+      this.drawFan(circlePoints(point.x, point.y, radius, 14), point.x, point.y, tint, 0.07 * falloff);
+    }
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
+
+  private drawDebug(scene: Scene): void {
+    for (const hand of scene.hands) {
+      if (!hand.present) continue;
+      this.drawFan(circlePoints(hand.rawX, hand.rawY, 7, 10), hand.rawX, hand.rawY, [1, 0.3, 0.3], 0.9);
+      this.drawFan(circlePoints(hand.x, hand.y, 6, 10), hand.x, hand.y, [0.3, 1, 0.55], 0.9);
+      for (const point of hand.landmarks) {
+        this.drawFan(circlePoints(point.x, point.y, 2.4, 8), point.x, point.y, [0.55, 0.85, 1], 0.7);
+      }
+    }
+    const film = scene.world.films[0];
+    if (film?.alive) {
+      this.drawFan(circlePoints(film.cx, film.cy, 5, 10), film.cx, film.cy, [1, 1, 0.3], 0.9);
+      for (const point of [...film.leftContacts, ...film.rightContacts]) {
+        this.drawFan(circlePoints(point.x, point.y, 4, 8), point.x, point.y, [1, 0.55, 0.2], 0.85);
       }
     }
   }
@@ -293,20 +400,24 @@ export class FilmRenderer {
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uTime"), scene.time);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uTension"), film.tension);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uIris"), scene.settings.iridescence);
-    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uOpen"), Math.min(1, film.stretch / 3));
-    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uRadius"), Math.max(16, Math.sqrt(Math.max(1, film.area) / Math.PI)));
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uRadius"), Math.max(12, film.radius || Math.sqrt(Math.max(1, film.area) / Math.PI)));
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uShrink"), film.shrink);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uSwirl"), film.swirl);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uHole"), film.hole);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uRupture"), film.ruptureAngle);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uExposure"), this.exposure);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.filmTex);
+    gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
     gl.uniform1i(gl.getUniformLocation(this.filmProg, "uBg"), 0);
     gl.drawArrays(gl.TRIANGLE_FAN, 0, verts.length / 2);
   }
 
   private drawParticles(scene: Scene): void {
     for (const p of scene.world.particles) {
-      const alpha = Math.max(0, p.life) * (p.kind === "mist" ? 0.22 : 0.85);
-      const size = p.size * (p.kind === "mist" ? 1.8 : 1.35);
-      const hue = p.hue / 360;
-      this.drawFan(circlePoints(p.x, p.y, size, 10), p.x, p.y, hsl(hue, 0.55, 0.78), alpha);
+      const alpha = Math.max(0, p.life) * (p.kind === "mist" ? 0.16 : 0.72);
+      const size = p.size * (p.kind === "mist" ? 1.6 : 1.15);
+      const shade = p.kind === "mist" ? 0.86 : 0.93;
+      this.drawFan(circlePoints(p.x, p.y, size, 8), p.x, p.y, [shade, shade, shade * 0.98], alpha);
     }
   }
 
@@ -344,7 +455,7 @@ export class FilmRenderer {
 export function drawIdlePreview(renderer: FilmRenderer, width: number, height: number, time: number): void {
   const left = emptyHand();
   const right = emptyHand();
-  const gap = 78 + Math.sin(time * 0.7) * 4;
+  const gap = 86 + Math.sin(time * 0.7) * 5;
   left.present = true;
   right.present = true;
   left.x = width * 0.5 - gap / 2;
@@ -358,8 +469,8 @@ export function drawIdlePreview(renderer: FilmRenderer, width: number, height: n
   fillDemoLandmarks(left, 0.9, 0.65);
   fillDemoLandmarks(right, 0.9, -0.65);
   const world = new FilmWorld();
-  const settings = { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 };
-  for (let i = 0; i < 36; i += 1) {
+  const settings = { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.2 };
+  for (let i = 0; i < 48; i += 1) {
     world.update([left, right], settings, 0.016, width, height, false);
   }
   renderer.draw({
@@ -367,7 +478,7 @@ export function drawIdlePreview(renderer: FilmRenderer, width: number, height: n
     height,
     video: null,
     webcam: false,
-    dim: 0.28,
+    dim: 0.22,
     hands: [left, right],
     world,
     settings,
@@ -453,20 +564,4 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
     throw new Error(gl.getShaderInfoLog(shader) || "Shader compile failed");
   }
   return shader;
-}
-
-function hsl(h: number, s: number, l: number): [number, number, number] {
-  const hue = ((h % 1) + 1) % 1;
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const channel = (t: number): number => {
-    let value = t;
-    if (value < 0) value += 1;
-    if (value > 1) value -= 1;
-    if (value < 1 / 6) return p + (q - p) * 6 * value;
-    if (value < 1 / 2) return q;
-    if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
-    return p;
-  };
-  return [channel(hue + 1 / 3), channel(hue), channel(hue - 1 / 3)];
 }

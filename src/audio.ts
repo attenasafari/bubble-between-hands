@@ -84,47 +84,33 @@ export class BubbleAudio {
     if (!ctx || !master) return;
     this.setHold(false, 1, 0);
     const now = ctx.currentTime;
-    const punch = 0.11 + energy * 0.08;
+    const punch = 0.09 + energy * 0.05;
 
-    const drop = ctx.createOscillator();
-    const dropGain = ctx.createGain();
-    drop.type = "triangle";
-    drop.frequency.setValueAtTime(260 + energy * 80, now);
-    drop.frequency.exponentialRampToValueAtTime(42, now + 0.16);
-    dropGain.gain.setValueAtTime(punch, now);
-    dropGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-    drop.connect(dropGain);
-    dropGain.connect(master);
-    drop.start(now);
-    drop.stop(now + 0.2);
+    const click = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    click.type = "sine";
+    click.frequency.setValueAtTime(1480, now);
+    click.frequency.exponentialRampToValueAtTime(420, now + 0.045);
+    clickGain.gain.setValueAtTime(punch, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+    click.connect(clickGain);
+    clickGain.connect(master);
+    click.start(now);
+    click.stop(now + 0.08);
 
     const burst = ctx.createBufferSource();
     const burstFilter = ctx.createBiquadFilter();
     const burstGain = ctx.createGain();
-    burst.buffer = this.noiseBuffer(ctx, 0.22);
-    burstFilter.type = "highpass";
-    burstFilter.frequency.value = 700;
-    burstGain.gain.setValueAtTime(0.12 + energy * 0.08, now);
-    burstGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+    burst.buffer = this.noiseBuffer(ctx, 0.09);
+    burstFilter.type = "bandpass";
+    burstFilter.frequency.value = 2400;
+    burstFilter.Q.value = 0.8;
+    burstGain.gain.setValueAtTime(0.08 + energy * 0.04, now);
+    burstGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
     burst.connect(burstFilter);
     burstFilter.connect(burstGain);
     burstGain.connect(master);
     burst.start(now);
-
-    for (let i = 0; i < 6; i += 1) {
-      const chime = ctx.createOscillator();
-      const chimeGain = ctx.createGain();
-      const start = now + 0.02 + i * 0.018;
-      chime.type = "sine";
-      chime.frequency.value = 1280 + Math.random() * 1600;
-      chimeGain.gain.setValueAtTime(0.0001, start);
-      chimeGain.gain.exponentialRampToValueAtTime(0.018, start + 0.01);
-      chimeGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
-      chime.connect(chimeGain);
-      chimeGain.connect(master);
-      chime.start(start);
-      chime.stop(start + 0.18);
-    }
   }
 
   dispose(): void {
