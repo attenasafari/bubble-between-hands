@@ -130,7 +130,7 @@ void main() {
   thickness = max(24.0, thickness);
 
   vec2 dir = normalize(local + 0.0001);
-  float lens = (0.085 + fresnel * 0.15 + r * r * 0.1 + n * 0.016);
+  float lens = (0.13 + fresnel * 0.2 + r * r * 0.14 + n * 0.02);
   vec2 warp = vec2(dir.x, -dir.y) * lens;
   vec2 uvR = clamp(uv + warp * 1.16, 0.001, 0.999);
   vec2 uvG = clamp(uv + warp, 0.001, 0.999);
@@ -148,9 +148,9 @@ void main() {
   }
   vec3 film = thinFilm(thickness, max(0.18, nz));
 
-  float filmAmt = (0.12 + fresnel * 0.46 + n * 0.05 + uTension * 0.08) * uIris;
+  float filmAmt = (0.1 + fresnel * 0.42 + n * 0.04 + uTension * 0.08) * uIris;
   vec3 color = mix(bg, film, filmAmt);
-  color += film * fresnel * 0.14 * uIris;
+  color += film * fresnel * 0.12 * uIris;
 
   vec2 light = normalize(vec2(-0.38, -0.82) + uVel * 0.0006);
   float ndotl = max(0.0, dot(normalize(vec3(local, nz + 0.12)), normalize(vec3(light, 0.9))));
@@ -169,10 +169,10 @@ void main() {
     color += vec3(0.95, 0.97, 1.0) * rimHole * 0.32;
   }
 
-  color *= 0.92 + uExposure * 0.14;
-  float alpha = 0.22 + fresnel * 0.36 + rim * 0.18 + n * 0.03;
-  alpha *= 0.82 + uIris * 0.14;
-  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.8));
+  color *= 0.94 + uExposure * 0.12;
+  float alpha = 0.7 + fresnel * 0.16 + rim * 0.08 + n * 0.02;
+  alpha *= 0.92 + uIris * 0.06;
+  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.94));
 }
 `;
 
@@ -319,14 +319,14 @@ export class FilmRenderer {
     ];
     for (const point of anchors) {
       const reach = Math.max(18, film.radius * 0.28);
-      this.drawSoftDisk(point.x, point.y + 2, reach, [0.08, 0.055, 0.04], 0.1);
+      this.drawSoftDisk(point.x, point.y + 2, reach, [0.08, 0.055, 0.04], 0.16);
     }
     const contacts = [...film.leftContacts, ...film.rightContacts];
     for (const point of contacts) {
       const near = Math.hypot(point.x - film.cx, point.y - film.cy);
       if (Math.abs(near - film.radius) > film.radius * 0.42) continue;
       const reach = Math.max(10, film.radius * 0.12);
-      this.drawSoftDisk(point.x, point.y + 1.2, reach, [0.07, 0.048, 0.036], 0.08);
+      this.drawSoftDisk(point.x, point.y + 1.2, reach, [0.07, 0.048, 0.036], 0.13);
     }
     void scene;
   }
@@ -346,7 +346,7 @@ export class FilmRenderer {
       const falloff = Math.max(0, 1 - Math.abs(near - film.radius) / Math.max(18, film.radius * 0.38));
       if (falloff <= 0.12) continue;
       const radius = Math.max(12, film.radius * 0.16) * (0.8 + falloff * 0.3);
-      this.drawSoftDisk(point.x, point.y, radius, tint, 0.045 * falloff, true);
+      this.drawSoftDisk(point.x, point.y, radius, tint, 0.08 * falloff, true);
     }
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }

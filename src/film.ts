@@ -188,8 +188,15 @@ export class FilmWorld {
 
     const contactGap = dist(leftAnchor, rightAnchor);
     const bob = Math.sin(this.time * Math.PI * 2 * 0.32) * (reducedMotion ? 0.5 : 1.8);
-    const targetX = (leftAnchor.x + rightAnchor.x) * 0.5;
-    const targetY = (leftAnchor.y + rightAnchor.y) * 0.5 + bob;
+    const palmMidX = (left.x + right.x) * 0.5;
+    const palmMidY = (left.y + right.y) * 0.5;
+    const span = Math.max(left.span, right.span);
+    let targetX = (leftAnchor.x + rightAnchor.x) * 0.5;
+    let targetY = (leftAnchor.y + rightAnchor.y) * 0.5 + bob;
+    targetX = clamp(targetX, Math.min(left.x, right.x) - span * 0.15, Math.max(left.x, right.x) + span * 0.15);
+    targetY = clamp(targetY, Math.min(left.y, right.y) - span * 0.95, Math.max(left.y, right.y) + span * 0.28);
+    targetX = targetX * 0.72 + palmMidX * 0.28;
+    targetY = targetY * 0.72 + palmMidY * 0.28;
     const followCenter = 1 - Math.exp(-dt * (reducedMotion ? 36 : 48));
     const prevCx = film.cx;
     const prevCy = film.cy;
@@ -246,8 +253,17 @@ export class FilmWorld {
     film.retract = 0;
     film.hole = 0;
     film.birth = 0;
-    film.cx = (leftAnchor.x + rightAnchor.x) * 0.5;
-    film.cy = (leftAnchor.y + rightAnchor.y) * 0.5;
+    const span = Math.max(left.span, right.span);
+    film.cx = clamp(
+      (leftAnchor.x + rightAnchor.x) * 0.5,
+      Math.min(left.x, right.x) - span * 0.12,
+      Math.max(left.x, right.x) + span * 0.12,
+    );
+    film.cy = clamp(
+      (leftAnchor.y + rightAnchor.y) * 0.5,
+      Math.min(left.y, right.y) - span * 0.9,
+      Math.max(left.y, right.y) + span * 0.22,
+    );
     film.vx = 0;
     film.vy = 0;
     film.radius = Math.max(18, Math.min(left.span, right.span) * 0.34);
@@ -320,7 +336,7 @@ export class FilmWorld {
         const wave = (silky + wrinkle) * wobble * (0.7 + film.wobbleEnergy);
         point.wave += (wave * film.radius - point.wave) * Math.min(1, h * 5);
 
-        const kiss = Math.max(0, Math.abs(along) - 0.62) * film.radius * 0.08;
+        const kiss = Math.max(0, Math.abs(along) - 0.62) * film.radius * 0.1;
         let tx = film.cx + dirX * (rx * breath + kiss) + Math.cos(world) * point.wave;
         let ty =
           film.cy +
@@ -328,17 +344,17 @@ export class FilmWorld {
           Math.sin(world) * point.wave +
           Math.max(0, dirY) * film.radius * 0.04;
 
-        const open = clamp(gap / Math.max(42, (left.span + right.span) * 0.48), 0.35, 1);
-        if (along < -0.5) {
+        const open = clamp(gap / Math.max(42, (left.span + right.span) * 0.48), 0.42, 1);
+        if (along < -0.42) {
           const contact = nearestContact(tx, ty, film.leftContacts, leftAnchor);
-          const pull = clamp((-along - 0.5) / 0.5, 0, 1) * open;
-          tx += (contact.x - tx) * (0.08 + pull * 0.22);
-          ty += (contact.y - ty) * (0.08 + pull * 0.22);
-        } else if (along > 0.5) {
+          const pull = clamp((-along - 0.42) / 0.58, 0, 1) * open;
+          tx += (contact.x - tx) * (0.16 + pull * 0.4);
+          ty += (contact.y - ty) * (0.16 + pull * 0.4);
+        } else if (along > 0.42) {
           const contact = nearestContact(tx, ty, film.rightContacts, rightAnchor);
-          const pull = clamp((along - 0.5) / 0.5, 0, 1) * open;
-          tx += (contact.x - tx) * (0.08 + pull * 0.22);
-          ty += (contact.y - ty) * (0.08 + pull * 0.22);
+          const pull = clamp((along - 0.42) / 0.58, 0, 1) * open;
+          tx += (contact.x - tx) * (0.16 + pull * 0.4);
+          ty += (contact.y - ty) * (0.16 + pull * 0.4);
         }
 
         if (film.tension > 0.38) {
@@ -363,8 +379,9 @@ export class FilmWorld {
         const dx = point.x - film.cx;
         const dy = point.y - film.cy;
         const d = Math.hypot(dx, dy) || 1;
-        const minR = film.radius * 0.86;
-        const maxR = film.radius * 1.14;
+        const anchored = Math.abs(along) > 0.5;
+        const minR = film.radius * (anchored ? 0.74 : 0.86);
+        const maxR = film.radius * (anchored ? 1.34 : 1.12);
         if (d < minR || d > maxR) {
           const clamped = clamp(d, minR, maxR);
           point.x = film.cx + (dx / d) * clamped;

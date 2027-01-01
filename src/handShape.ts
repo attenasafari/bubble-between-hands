@@ -50,13 +50,16 @@ export function facingContacts(
   const len = Math.hypot(dirX, dirY) || 1;
   const nx = dirX / len;
   const ny = dirY / len;
+  const mid = { x: (hand.x + toward.x) * 0.5, y: (hand.y + toward.y) * 0.5 };
   const scored: { point: Landmark; score: number }[] = [];
   for (const id of ids) {
     const point = hand.landmarks[id];
     const proj = (point.x - hand.x) * nx + (point.y - hand.y) * ny;
-    if (proj < -hand.span * 0.02) continue;
+    if (len > hand.span * 0.7 && proj < -hand.span * 0.02) continue;
+    if (point.y > hand.y + hand.span * 0.72 && point.y > toward.y + hand.span * 0.35) continue;
     const closeness = dist(point, toward);
-    scored.push({ point, score: closeness - proj * 0.72 });
+    const towardGap = dist(point, mid);
+    scored.push({ point, score: closeness * 0.62 + towardGap * 0.55 - proj * 0.4 });
   }
   if (scored.length === 0) return [{ x: hand.x, y: hand.y }];
   scored.sort((a, b) => a.score - b.score);

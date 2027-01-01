@@ -69,7 +69,7 @@ function rawFromLandmarks(landmarks: Landmark[], score: number, label: string): 
 function plausibleHand(hand: RawHand, canvasW: number, canvasH: number): boolean {
   if (hand.score < 0.46) return false;
   if (hand.span < 22) return false;
-  if (hand.x < -12 || hand.y < -12 || hand.x > canvasW + 12 || hand.y > canvasH + 12) return false;
+  if (hand.x < 4 || hand.y < 4 || hand.x > canvasW - 4 || hand.y > canvasH - 4) return false;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -181,7 +181,8 @@ export class HandTracker {
       return;
     }
     this.lastVideoTime = video.currentTime;
-    this.prepareDetectFrame(video, this.usingCpu ? 448 : 544);
+    const bothTracked = this.slots[0].present && this.slots[1].present;
+    this.prepareDetectFrame(video, this.usingCpu ? 416 : bothTracked ? 448 : 544);
     const started = performance.now();
     const detectDt = this.lastDetectAt > 0 ? Math.min(0.12, Math.max(dt, (started - this.lastDetectAt) / 1000)) : dt;
     this.lastDetectAt = started;
@@ -221,6 +222,7 @@ export class HandTracker {
     const handed = result.handedness ?? [];
     for (let i = 0; i < result.landmarks.length; i += 1) {
       const category = handed[i]?.[0];
+      if (this.skinSupport(result.landmarks[i]) < 0.34) continue;
       const mapped = rawFromLandmarks(
         mapLandmarks(result.landmarks[i], videoW, videoH, canvasW, canvasH),
         category?.score ?? 0.7,
@@ -235,6 +237,24 @@ export class HandTracker {
       if (!duplicate) unique.push(hand);
     }
     return unique;
+  }
+
+  private skinSupport(landmarks: NormalizedLandmark[]): number {
+    const width = this.detectCanvas.width;
+    const height = this.detectCanvas.height;
+    if (width < 2 || height < 2) return 1;
+    const pixels = this.detectCtx.getImageData(0, 0, width, height).data;
+    const ids = [0, 1, 2, 4, 5, 8, 9, 12, 13, 16, 17, 20];
+    let hit = 0;
+    for (const id of ids) {
+      const point = landmarks[id];
+      if (!point) continue;
+      const x = Math.max(0, Math.min(width - 1, Math.round(point.x * (width - 1))));
+      const y = Math.max(0, Math.min(height - 1, Math.round(point.y * (height - 1))));
+      const index = (y * width + x) * 4;
+      if (skinLike(pixels[index], pixels[index + 1], pixels[index + 2])) hit += 1;
+    }
+    return hit / ids.length;
   }
 
   private prepareDetectFrame(video: HTMLVideoElement, width = 480): void {
@@ -276,7 +296,7 @@ export class HandTracker {
       for (let i = 0; i < raw.length; i += 1) {
         if (used.has(i)) continue;
         if (other.present && handsOverlap(other, raw[i])) continue;
-        let cost = current.present ? dist(current, raw[i]) : slot === 0 ? raw[i].x : -raw[i].x;
+        let cost = current.present ? meanLandmarkDistance(current, raw[i]) : slot === 0 ? raw[i].x : -raw[i].x;
         if (this.labels[slot] && raw[i].label && this.labels[slot] !== raw[i].label) cost += 70;
         if (raw[i].score < 0.5) cost += 28;
         if (cost < bestCost) {
@@ -285,7 +305,7 @@ export class HandTracker {
         }
       }
       const maxJump = current.present
-        ? Math.max(160, Math.hypot(current.vx, current.vy) * Math.max(dt, 0.04) * 2.8 + 90)
+        ? Math.max(130, Math.hypot(current.vx, current.vy) * Math.max(dt, 0.04) * 2.4 + 70)
         : 1e9;
       if (current.present && best >= 0 && bestCost > maxJump) best = -1;
       if (best >= 0) {
@@ -367,7 +387,21 @@ export class HandTracker {
   }
 
   private holdOrPredict(dt: number): void {
-    void dt;
+    const step = Math.min(dt, 0.02);
+    for (const slot of [0, 1]) {
+      const hand = this.slots[slot];
+      if (!hand.present) continue;
+      const dx = clampLead(hand.vx * step * 0.42, 6);
+      const dy = clampLead(hand.vy * step * 0.42, 6);
+      hand.x += dx;
+      hand.y += dy;
+      hand.tipX += dx;
+      hand.tipY += dy;
+      for (const point of hand.landmarks) {
+        point.x += dx;
+        point.y += dy;
+      }
+    }
   }
 
   private predictSlot(slot: number, dt: number): void {
@@ -473,6 +507,17 @@ function boxIou(a: Landmark[], b: Landmark[]): number {
 
 function clampLead(value: number, limit: number): number {
   return Math.max(-limit, Math.min(limit, value));
+}
+
+function skinLike(r: number, g: number, b: number): boolean {
+  const y = 0.299 * r + 0.587 * g + 0.114 * b;
+  if (y < 28 || y > 246) return false;
+  const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+  if (r > 208 && g > 198 && b > 188 && chroma < 30) return false;
+  if (y < 36 && chroma < 18) return false;
+  const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+  const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  return cr > 130 && cr < 182 && cb > 74 && cb < 138 && r + 6 >= b;
 }
 
 function publicAsset(path: string): string {
