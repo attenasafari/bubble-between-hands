@@ -44,7 +44,7 @@ export class BubbleAudio {
     osc.frequency.setValueAtTime(520, now);
     osc.frequency.exponentialRampToValueAtTime(180, now + 0.16);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
     osc.connect(gain);
     gain.connect(master);
@@ -70,12 +70,12 @@ export class BubbleAudio {
     const ctx = this.ctx;
     if (!ctx || !this.holdGain || !this.holdFilter || !this.holdOscA || !this.holdOscB) return;
     const now = ctx.currentTime;
-    const target = active ? 0.035 + tension * 0.03 : 0;
-    this.holdGain.gain.setTargetAtTime(target, now, 0.08);
-    const pitch = 108 + stretch * 36 + tension * 28;
-    this.holdOscA.frequency.setTargetAtTime(pitch, now, 0.08);
-    this.holdOscB.frequency.setTargetAtTime(pitch * 1.51, now, 0.08);
-    this.holdFilter.frequency.setTargetAtTime(720 + stretch * 900 + tension * 700, now, 0.1);
+    const target = active ? 0.012 + Math.max(0, stretch - 1) * 0.01 + tension * 0.012 : 0;
+    this.holdGain.gain.setTargetAtTime(target, now, 0.1);
+    const pitch = 146 + stretch * 18 + tension * 22;
+    this.holdOscA.frequency.setTargetAtTime(pitch, now, 0.1);
+    this.holdOscB.frequency.setTargetAtTime(pitch * 1.47, now, 0.1);
+    this.holdFilter.frequency.setTargetAtTime(980 + stretch * 420 + tension * 640, now, 0.12);
   }
 
   pop(energy: number): void {
@@ -84,7 +84,7 @@ export class BubbleAudio {
     if (!ctx || !master) return;
     this.setHold(false, 1, 0);
     const now = ctx.currentTime;
-    const punch = 0.22 + energy * 0.18;
+    const punch = 0.11 + energy * 0.08;
 
     const drop = ctx.createOscillator();
     const dropGain = ctx.createGain();
@@ -104,7 +104,7 @@ export class BubbleAudio {
     burst.buffer = this.noiseBuffer(ctx, 0.22);
     burstFilter.type = "highpass";
     burstFilter.frequency.value = 700;
-    burstGain.gain.setValueAtTime(0.28 + energy * 0.16, now);
+    burstGain.gain.setValueAtTime(0.12 + energy * 0.08, now);
     burstGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
     burst.connect(burstFilter);
     burstFilter.connect(burstGain);
@@ -118,7 +118,7 @@ export class BubbleAudio {
       chime.type = "sine";
       chime.frequency.value = 1280 + Math.random() * 1600;
       chimeGain.gain.setValueAtTime(0.0001, start);
-      chimeGain.gain.exponentialRampToValueAtTime(0.05, start + 0.01);
+      chimeGain.gain.exponentialRampToValueAtTime(0.018, start + 0.01);
       chimeGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
       chime.connect(chimeGain);
       chimeGain.connect(master);

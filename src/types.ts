@@ -2,6 +2,8 @@ import type { Vec } from "./math.ts";
 
 export type PlayMode = "idle" | "webcam" | "demo";
 
+export type Landmark = Vec;
+
 export type HandPointer = {
   x: number;
   y: number;
@@ -11,6 +13,8 @@ export type HandPointer = {
   tipX: number;
   tipY: number;
   span: number;
+  openness: number;
+  landmarks: Landmark[];
 };
 
 export type Settings = {
@@ -34,11 +38,23 @@ export type Particle = {
   kind: ParticleKind;
 };
 
-export type Shockwave = {
-  x: number;
-  y: number;
-  radius: number;
-  life: number;
-};
-
 export type ContourPoint = Vec;
+
+export function emptyLandmarks(): Landmark[] {
+  return Array.from({ length: 21 }, () => ({ x: 0, y: 0 }));
+}
+
+export function emptyHand(): HandPointer {
+  return {
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    present: false,
+    tipX: 0,
+    tipY: 0,
+    span: 48,
+    openness: 0,
+    landmarks: emptyLandmarks(),
+  };
+}

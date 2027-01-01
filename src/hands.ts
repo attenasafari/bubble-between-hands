@@ -1,8 +1,7 @@
 import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { coverMap, dist, expSmooth } from "./math.ts";
-import type { HandPointer } from "./types.ts";
-
-const PALM_IDS = [0, 5, 9, 13, 17];
+import { measureOpenness, palmCenter, palmSize } from "./handShape.ts";
+import { emptyHand, type HandPointer, type Landmark } from "./types.ts";
 
 type RawHand = {
   x: number;
@@ -10,31 +9,31 @@ type RawHand = {
   tipX: number;
   tipY: number;
   span: number;
+  openness: number;
+  landmarks: Landmark[];
 };
 
-function emptyHand(): HandPointer {
-  return { x: 0, y: 0, vx: 0, vy: 0, present: false, tipX: 0, tipY: 0, span: 48 };
+function mapLandmarks(
+  landmarks: NormalizedLandmark[],
+  videoW: number,
+  videoH: number,
+  canvasW: number,
+  canvasH: number,
+): Landmark[] {
+  return landmarks.map((point) => coverMap(1 - point.x, point.y, videoW, videoH, canvasW, canvasH));
 }
 
-function palmFromLandmarks(landmarks: NormalizedLandmark[]): RawHand {
-  let x = 0;
-  let y = 0;
-  for (const id of PALM_IDS) {
-    const point = landmarks[id];
-    x += 1 - point.x;
-    y += point.y;
-  }
-  x /= PALM_IDS.length;
-  y /= PALM_IDS.length;
-  const wrist = landmarks[0];
-  const middle = landmarks[9];
-  const tip = landmarks[8];
+function rawFromLandmarks(landmarks: Landmark[]): RawHand {
+  const palm = palmCenter(landmarks);
+  const size = palmSize(landmarks);
   return {
-    x,
-    y,
-    tipX: 1 - tip.x,
-    tipY: tip.y,
-    span: Math.hypot(wrist.x - middle.x, wrist.y - middle.y),
+    x: palm.x,
+    y: palm.y,
+    tipX: landmarks[8].x,
+    tipY: landmarks[8].y,
+    span: Math.max(28, size),
+    openness: measureOpenness(landmarks),
+    landmarks,
   };
 }
 
@@ -90,17 +89,7 @@ export class HandTracker {
     const videoW = video.videoWidth || 1280;
     const videoH = video.videoHeight || 720;
     for (const landmarks of result.landmarks) {
-      const palm = palmFromLandmarks(landmarks);
-      const mapped = coverMap(palm.x, palm.y, videoW, videoH, canvasW, canvasH);
-      const tip = coverMap(palm.tipX, palm.tipY, videoW, videoH, canvasW, canvasH);
-      const spanPx = palm.span * Math.max(canvasW, canvasH) * 0.55;
-      raw.push({
-        x: mapped.x,
-        y: mapped.y,
-        tipX: tip.x,
-        tipY: tip.y,
-        span: Math.max(28, spanPx),
-      });
+      raw.push(rawFromLandmarks(mapLandmarks(landmarks, videoW, videoH, canvasW, canvasH)));
     }
     this.assign(raw, dt);
   }
@@ -160,11 +149,18 @@ export class HandTracker {
       hand.tipY = raw.tipY;
       hand.vx = 0;
       hand.vy = 0;
+      hand.openness = raw.openness;
+      hand.landmarks = raw.landmarks.map((point) => ({ x: point.x, y: point.y }));
     } else {
       hand.x = expSmooth(hand.x, raw.x, dt, 0.055);
       hand.y = expSmooth(hand.y, raw.y, dt, 0.055);
       hand.tipX = expSmooth(hand.tipX, raw.tipX, dt, 0.05);
       hand.tipY = expSmooth(hand.tipY, raw.tipY, dt, 0.05);
+      hand.openness = expSmooth(hand.openness, raw.openness, dt, 0.09);
+      for (let i = 0; i < 21; i += 1) {
+        hand.landmarks[i].x = expSmooth(hand.landmarks[i].x, raw.landmarks[i].x, dt, 0.05);
+        hand.landmarks[i].y = expSmooth(hand.landmarks[i].y, raw.landmarks[i].y, dt, 0.05);
+      }
       const inv = 1 / Math.max(dt, 0.001);
       hand.vx = expSmooth(hand.vx, (hand.x - prevX) * inv, dt, 0.04);
       hand.vy = expSmooth(hand.vy, (hand.y - prevY) * inv, dt, 0.04);

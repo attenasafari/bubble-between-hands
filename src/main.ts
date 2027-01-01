@@ -1,9 +1,9 @@
 import "./style.css";
 import { BubbleAudio } from "./audio.ts";
-import { BubbleWorld, hintFor } from "./bubble.ts";
 import { DemoHands } from "./demo.ts";
+import { FilmWorld, hintFor } from "./film.ts";
 import { HandTracker } from "./hands.ts";
-import { drawIdlePreview, drawScene } from "./render.ts";
+import { drawIdlePreview, FilmRenderer } from "./render.ts";
 import type { PlayMode, Settings } from "./types.ts";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
@@ -27,14 +27,11 @@ const dimInput = document.querySelector<HTMLInputElement>("#set-dim")!;
 const cameraIcon = modeBtn.querySelector<SVGElement>(".icon-camera")!;
 const pointerIcon = modeBtn.querySelector<SVGElement>(".icon-pointer")!;
 
-const maybeCtx = canvas.getContext("2d", { alpha: false });
-if (!maybeCtx) throw new Error("Canvas 2D unavailable");
-const ctx = maybeCtx;
-
+const renderer = new FilmRenderer(canvas);
 const audio = new BubbleAudio();
 const tracker = new HandTracker();
 const demo = new DemoHands();
-const world = new BubbleWorld();
+const world = new FilmWorld();
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const settings: Settings = {
@@ -58,7 +55,7 @@ function resize(): void {
   canvas.height = Math.floor(height * dpr);
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  renderer.resize(width, height, dpr);
 }
 
 function setHint(text: string): void {
@@ -181,7 +178,6 @@ function bindUi(): void {
     if (mode !== "demo") return;
     canvas.setPointerCapture(event.pointerId);
     const point = canvasPoint(event);
-    if (world.phase === "float" && world.pokeAt(point.x, point.y)) return;
     demo.pointerDown(event.pointerId, point.x, point.y);
   });
   canvas.addEventListener("pointermove", (event) => {
@@ -195,6 +191,15 @@ function bindUi(): void {
   };
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener(
+    "wheel",
+    (event) => {
+      if (mode !== "demo") return;
+      event.preventDefault();
+      demo.wheel(event.deltaY);
+    },
+    { passive: false },
+  );
 }
 
 function frame(ts: number): void {
@@ -203,7 +208,7 @@ function frame(ts: number): void {
   const time = ts / 1000;
 
   if (mode === "idle") {
-    drawIdlePreview(ctx, width, height, time);
+    drawIdlePreview(renderer, width, height, time);
   } else {
     if (mode === "webcam") tracker.update(video, width, height, dt);
     if (mode === "demo") demo.update(width, height, dt);
@@ -211,9 +216,8 @@ function frame(ts: number): void {
     world.update(hands, settings, dt, width, height, reducedMotion);
     if (world.lastEvent === "spawn") audio.bloop();
     if (world.lastEvent === "pop") audio.pop(world.popEnergy);
-    audio.setHold(world.phase === "held" || world.phase === "float", world.stretch, world.tension);
-    drawScene({
-      ctx,
+    audio.setHold(world.phase === "held", world.stretch, world.tension);
+    renderer.draw({
       width,
       height,
       video,

@@ -1,69 +1,402 @@
-import type { BubbleWorld } from "./bubble.ts";
-import type { HandPointer, Settings } from "./types.ts";
+import { fillDemoLandmarks } from "./handShape.ts";
+import { FilmWorld, type SoapFilm } from "./film.ts";
+import { emptyHand, type HandPointer, type Settings } from "./types.ts";
 
 export type Scene = {
-  ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
   video: HTMLVideoElement | null;
   webcam: boolean;
   dim: number;
   hands: [HandPointer, HandPointer];
-  world: BubbleWorld;
+  world: FilmWorld;
   settings: Settings;
   time: number;
 };
 
-export function drawScene(scene: Scene): void {
-  const { ctx, width, height } = scene;
-  ctx.clearRect(0, 0, width, height);
-  drawBackground(scene);
-  drawHands(scene);
-  drawBubble(scene);
-  drawParticles(scene);
+const VERT = `
+precision highp float;
+attribute vec2 aPos;
+uniform vec2 uRes;
+varying vec2 vWorld;
+void main() {
+  vWorld = aPos;
+  vec2 clip = vec2((aPos.x / uRes.x) * 2.0 - 1.0, 1.0 - (aPos.y / uRes.y) * 2.0);
+  gl_Position = vec4(clip, 0.0, 1.0);
+}
+`;
+
+const BG_FRAG = `
+precision highp float;
+uniform sampler2D uBg;
+uniform vec2 uRes;
+uniform float uDim;
+uniform float uWebcam;
+varying vec2 vWorld;
+void main() {
+  vec2 uv = vec2(vWorld.x / uRes.x, 1.0 - vWorld.y / uRes.y);
+  vec3 color;
+  if (uWebcam > 0.5) {
+    color = texture2D(uBg, uv).rgb;
+  } else {
+    float g = vWorld.y / uRes.y;
+    color = mix(vec3(0.165, 0.125, 0.220), vec3(0.051, 0.071, 0.094), g);
+    color = mix(vec3(0.165, 0.125, 0.220), color, smoothstep(0.0, 0.48, g));
+  }
+  color *= 1.0 - uDim;
+  float vig = smoothstep(0.18, 0.78, length((vWorld / uRes) - vec2(0.5, 0.48)));
+  color *= 1.0 - vig * 0.55;
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+const FILM_FRAG = `
+precision highp float;
+uniform sampler2D uBg;
+uniform vec2 uRes;
+uniform vec2 uCenter;
+uniform vec2 uVel;
+uniform float uTime;
+uniform float uTension;
+uniform float uIris;
+uniform float uOpen;
+uniform float uRadius;
+varying vec2 vWorld;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
-function drawBackground(scene: Scene): void {
-  const { ctx, width, height, video, webcam, dim } = scene;
-  if (webcam && video && video.readyState >= 2) {
-    ctx.save();
-    ctx.translate(width, 0);
-    ctx.scale(-1, 1);
-    drawCoverVideo(ctx, video, width, height);
-    ctx.restore();
-  } else {
-    const sky = ctx.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, "#2a2038");
-    sky.addColorStop(0.48, "#1a1424");
-    sky.addColorStop(1, "#0d1218");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, width, height);
-    drawDuskMotes(ctx, width, height, scene.time);
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+vec3 interference(float thickness) {
+  float t = thickness;
+  vec3 phase = 4.0 * 3.14159265 * 1.33 * t / vec3(650.0, 532.0, 460.0);
+  vec3 band = 0.5 + 0.5 * cos(phase);
+  vec3 soap = vec3(
+    0.42 + 0.58 * band.r,
+    0.34 + 0.62 * band.g,
+    0.40 + 0.58 * band.b
+  );
+  soap = mix(soap, vec3(0.95, 0.78, 0.42), smoothstep(520.0, 280.0, t) * uTension);
+  float black = smoothstep(90.0, 28.0, t);
+  soap *= 1.0 - black * 0.72;
+  return soap;
+}
+
+void main() {
+  vec2 uv = vec2(vWorld.x / uRes.x, 1.0 - vWorld.y / uRes.y);
+  vec2 local = (vWorld - uCenter) / max(12.0, uRadius);
+  float r = length(local);
+  float nz = sqrt(max(0.0, 1.0 - min(r, 0.98) * min(r, 0.98)));
+  float fresnel = pow(1.0 - nz, 1.7);
+
+  vec2 flow = local * 2.4 + uVel * 0.004 + vec2(uTime * 0.07, -uTime * 0.11);
+  float n = noise(flow) * 0.55 + noise(flow * 2.3 + 8.1) * 0.3 + noise(flow * 4.7) * 0.15;
+  float drain = smoothstep(-0.9, 1.1, local.y);
+  float thickness = 510.0 - drain * 210.0 + (n - 0.5) * 180.0 - uTension * 190.0 - uOpen * 30.0;
+  thickness += sin(local.x * 7.0 + uTime * (0.8 + uTension * 2.4)) * 28.0;
+
+  vec2 refract = normalize(local + 0.0001) * (0.010 + fresnel * 0.028 + n * 0.008);
+  vec3 bg = texture2D(uBg, uv + vec2(refract.x, -refract.y)).rgb;
+  vec3 film = interference(thickness);
+
+  vec3 color = mix(bg, film, (0.18 + fresnel * 0.34 + n * 0.12) * uIris);
+  color += film * (0.08 + fresnel * 0.18) * uIris;
+
+  vec2 light = normalize(vec2(-0.42, -0.78) + uVel * 0.0008);
+  float spec = pow(max(0.0, dot(normalize(vec3(local, nz + 0.15)), normalize(vec3(light, 0.85)))), 28.0);
+  color += vec3(1.0, 0.98, 0.94) * spec * 0.55;
+
+  float rim = smoothstep(0.78, 0.99, r);
+  color += vec3(0.95, 0.97, 1.0) * rim * 0.22;
+  color += film * rim * 0.2 * uIris;
+
+  float alpha = 0.14 + fresnel * 0.28 + rim * 0.16 + n * 0.08 + uTension * 0.06;
+  alpha *= 0.55 + uIris * 0.45;
+  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.78));
+}
+`;
+
+const PARTICLE_FRAG = `
+precision highp float;
+uniform vec3 uColor;
+uniform float uAlpha;
+void main() {
+  gl_FragColor = vec4(uColor, uAlpha);
+}
+`;
+
+export class FilmRenderer {
+  private gl: WebGLRenderingContext;
+  private bgProg: WebGLProgram;
+  private filmProg: WebGLProgram;
+  private particleProg: WebGLProgram;
+  private quad: WebGLBuffer;
+  private mesh: WebGLBuffer;
+  private bgTex: WebGLTexture;
+  private filmTex: WebGLTexture;
+  private scratch: HTMLCanvasElement;
+  private scratchCtx: CanvasRenderingContext2D;
+  private width = 1;
+  private height = 1;
+  private dpr = 1;
+
+  constructor(canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext("webgl", { alpha: false, antialias: true, premultipliedAlpha: false });
+    if (!gl) throw new Error("WebGL unavailable");
+    this.gl = gl;
+    this.bgProg = makeProgram(gl, VERT, BG_FRAG);
+    this.filmProg = makeProgram(gl, VERT, FILM_FRAG);
+    this.particleProg = makeProgram(gl, VERT, PARTICLE_FRAG);
+    this.quad = gl.createBuffer()!;
+    this.mesh = gl.createBuffer()!;
+    this.bgTex = makeTexture(gl);
+    this.filmTex = makeTexture(gl);
+    this.scratch = document.createElement("canvas");
+    const ctx = this.scratch.getContext("2d", { alpha: false });
+    if (!ctx) throw new Error("Scratch canvas unavailable");
+    this.scratchCtx = ctx;
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
 
-  ctx.fillStyle = `rgba(8, 6, 12, ${dim})`;
-  ctx.fillRect(0, 0, width, height);
+  resize(width: number, height: number, dpr: number): void {
+    this.width = width;
+    this.height = height;
+    this.dpr = dpr;
+    this.gl.viewport(0, 0, Math.floor(width * dpr), Math.floor(height * dpr));
+  }
 
-  const vignette = ctx.createRadialGradient(
-    width * 0.5,
-    height * 0.48,
-    Math.min(width, height) * 0.18,
-    width * 0.5,
-    height * 0.5,
-    Math.max(width, height) * 0.72,
-  );
-  vignette.addColorStop(0, "rgba(0,0,0,0)");
-  vignette.addColorStop(1, "rgba(4,3,8,0.62)");
-  ctx.fillStyle = vignette;
-  ctx.fillRect(0, 0, width, height);
+  draw(scene: Scene): void {
+    const gl = this.gl;
+    this.uploadBackground(scene);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, Math.floor(this.width * this.dpr), Math.floor(this.height * this.dpr));
+    this.drawBackground(scene);
+    if (!scene.webcam) this.drawDemoHand(scene);
+    this.captureFilmSource();
+    for (const film of scene.world.films) {
+      if (film.alive && film.contour.length > 2) this.drawFilm(scene, film);
+    }
+    this.drawParticles(scene);
+  }
+
+  private uploadBackground(scene: Scene): void {
+    const maxW = 640;
+    const scale = Math.min(1, maxW / Math.max(1, scene.width));
+    const w = Math.max(2, Math.floor(scene.width * scale));
+    const h = Math.max(2, Math.floor(scene.height * scale));
+    if (this.scratch.width !== w || this.scratch.height !== h) {
+      this.scratch.width = w;
+      this.scratch.height = h;
+    }
+    const ctx = this.scratchCtx;
+    if (scene.webcam && scene.video && scene.video.readyState >= 2) {
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      drawCover(ctx, scene.video, w, h);
+      ctx.restore();
+    } else {
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#2a2038");
+      sky.addColorStop(0.48, "#1a1424");
+      sky.addColorStop(1, "#0d1218");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+    }
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.scratch);
+  }
+
+  private drawBackground(scene: Scene): void {
+    const gl = this.gl;
+    gl.useProgram(this.bgProg);
+    this.bindQuad(this.bgProg);
+    gl.uniform2f(gl.getUniformLocation(this.bgProg, "uRes"), this.width, this.height);
+    gl.uniform1f(gl.getUniformLocation(this.bgProg, "uDim"), scene.dim);
+    gl.uniform1f(gl.getUniformLocation(this.bgProg, "uWebcam"), scene.webcam ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
+    gl.uniform1i(gl.getUniformLocation(this.bgProg, "uBg"), 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private captureFilmSource(): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.filmTex);
+    gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, Math.floor(this.width * this.dpr), Math.floor(this.height * this.dpr), 0);
+  }
+
+  private drawDemoHand(scene: Scene): void {
+    for (const hand of scene.hands) {
+      if (!hand.present) continue;
+      this.drawFan(palmHull(hand), hand.x, hand.y, [0.55, 0.40, 0.34], 0.55);
+      for (const finger of FINGERS) {
+        for (let i = 0; i < finger.length - 1; i += 1) {
+          const a = hand.landmarks[finger[i]];
+          const b = hand.landmarks[finger[i + 1]];
+          this.drawCapsule(a, b, hand.span * 0.11, [0.58, 0.42, 0.36], 0.62);
+        }
+      }
+    }
+  }
+
+  private drawCapsule(
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    radius: number,
+    color: [number, number, number],
+    alpha: number,
+  ): void {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / len) * radius;
+    const ny = (dx / len) * radius;
+    const pts = [
+      { x: a.x + nx, y: a.y + ny },
+      { x: b.x + nx, y: b.y + ny },
+      { x: b.x - nx, y: b.y - ny },
+      { x: a.x - nx, y: a.y - ny },
+    ];
+    this.drawFan(pts, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, color, alpha);
+    this.drawFan(circlePoints(a.x, a.y, radius, 10), a.x, a.y, color, alpha);
+    this.drawFan(circlePoints(b.x, b.y, radius * 0.92, 10), b.x, b.y, color, alpha);
+  }
+
+  private drawFilm(scene: Scene, film: SoapFilm): void {
+    const gl = this.gl;
+    const verts = fanVertices(film);
+    gl.useProgram(this.filmProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.mesh);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+    const loc = gl.getAttribLocation(this.filmProg, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform2f(gl.getUniformLocation(this.filmProg, "uRes"), this.width, this.height);
+    gl.uniform2f(gl.getUniformLocation(this.filmProg, "uCenter"), film.cx, film.cy);
+    gl.uniform2f(gl.getUniformLocation(this.filmProg, "uVel"), film.vx, film.vy);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uTime"), scene.time);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uTension"), film.tension);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uIris"), scene.settings.iridescence);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uOpen"), film.openness);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uRadius"), Math.max(16, Math.sqrt(Math.max(1, film.area) / Math.PI)));
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.filmTex);
+    gl.uniform1i(gl.getUniformLocation(this.filmProg, "uBg"), 0);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, verts.length / 2);
+  }
+
+  private drawParticles(scene: Scene): void {
+    for (const p of scene.world.particles) {
+      const alpha = Math.max(0, p.life) * (p.kind === "mist" ? 0.22 : 0.85);
+      const size = p.size * (p.kind === "mist" ? 1.8 : 1.35);
+      const hue = p.hue / 360;
+      this.drawFan(circlePoints(p.x, p.y, size, 10), p.x, p.y, hsl(hue, 0.55, 0.78), alpha);
+    }
+  }
+
+  private drawFan(points: { x: number; y: number }[], cx: number, cy: number, color: [number, number, number], alpha: number): void {
+    const gl = this.gl;
+    const verts = [cx, cy];
+    for (const point of points) verts.push(point.x, point.y);
+    verts.push(points[0].x, points[0].y);
+    gl.useProgram(this.particleProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.mesh);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+    const loc = gl.getAttribLocation(this.particleProg, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform2f(gl.getUniformLocation(this.particleProg, "uRes"), this.width, this.height);
+    gl.uniform3f(gl.getUniformLocation(this.particleProg, "uColor"), color[0], color[1], color[2]);
+    gl.uniform1f(gl.getUniformLocation(this.particleProg, "uAlpha"), alpha);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, verts.length / 2);
+  }
+
+  private bindQuad(program: WebGLProgram): void {
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([0, 0, this.width, 0, 0, this.height, this.width, this.height]),
+      gl.DYNAMIC_DRAW,
+    );
+    const loc = gl.getAttribLocation(program, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  }
 }
 
-function drawCoverVideo(
-  ctx: CanvasRenderingContext2D,
-  video: HTMLVideoElement,
-  width: number,
-  height: number,
-): void {
+export function drawIdlePreview(renderer: FilmRenderer, width: number, height: number, time: number): void {
+  const hand = emptyHand();
+  hand.present = true;
+  hand.x = width * 0.5;
+  hand.y = height * 0.3;
+  hand.span = 78;
+  hand.openness = 0.62 + Math.sin(time * 0.6) * 0.05;
+  fillDemoLandmarks(hand, hand.openness, -0.12);
+  const world = new FilmWorld();
+  world.update([hand, emptyHand()], { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 }, 0.016, width, height, false);
+  for (let i = 0; i < 48; i += 1) {
+    world.update([hand, emptyHand()], { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 }, 0.016, width, height, false);
+  }
+  renderer.draw({
+    width,
+    height,
+    video: null,
+    webcam: false,
+    dim: 0.28,
+    hands: [hand, emptyHand()],
+    world,
+    settings: { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 },
+    time,
+  });
+}
+
+function fanVertices(film: SoapFilm): number[] {
+  const verts = [film.cx, film.cy];
+  for (const point of film.contour) verts.push(point.x, point.y);
+  verts.push(film.contour[0].x, film.contour[0].y);
+  return verts;
+}
+
+const FINGERS = [
+  [1, 2, 3, 4],
+  [5, 6, 7, 8],
+  [9, 10, 11, 12],
+  [13, 14, 15, 16],
+  [17, 18, 19, 20],
+];
+
+function palmHull(hand: HandPointer): { x: number; y: number }[] {
+  const ids = [0, 1, 2, 5, 9, 13, 17];
+  return ids.map((id) => hand.landmarks[id]);
+}
+
+function circlePoints(x: number, y: number, r: number, n: number): { x: number; y: number }[] {
+  const pts = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = (i / n) * Math.PI * 2;
+    pts.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r });
+  }
+  return pts;
+}
+
+function drawCover(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, width: number, height: number): void {
   const vw = video.videoWidth || width;
   const vh = video.videoHeight || height;
   const videoAspect = vw / vh;
@@ -82,286 +415,40 @@ function drawCoverVideo(
   ctx.drawImage(video, ox, oy, dw, dh);
 }
 
-function drawDuskMotes(ctx: CanvasRenderingContext2D, width: number, height: number, time: number): void {
-  ctx.save();
-  for (let i = 0; i < 28; i += 1) {
-    const x = ((i * 97) % width) + Math.sin(time * 0.2 + i) * 12;
-    const y = ((i * 53) % height) + Math.cos(time * 0.16 + i) * 10;
-    ctx.fillStyle = `rgba(255, 230, 200, ${0.04 + (i % 5) * 0.012})`;
-    ctx.beginPath();
-    ctx.arc(x, y, 1.2 + (i % 3), 0, Math.PI * 2);
-    ctx.fill();
+function makeTexture(gl: WebGLRenderingContext): WebGLTexture {
+  const tex = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([20, 16, 24, 255]));
+  return tex;
+}
+
+function makeProgram(gl: WebGLRenderingContext, vert: string, frag: string): WebGLProgram {
+  const program = gl.createProgram()!;
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vert));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, frag));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program) || "Program link failed");
   }
-  ctx.restore();
+  return program;
 }
 
-function drawHands(scene: Scene): void {
-  const { ctx, hands } = scene;
-  for (const hand of hands) {
-    if (!hand.present) continue;
-    const glow = ctx.createRadialGradient(hand.x, hand.y, 3, hand.x, hand.y, 86);
-    glow.addColorStop(0, "rgba(255, 244, 228, 0.72)");
-    glow.addColorStop(0.28, "rgba(255, 214, 170, 0.28)");
-    glow.addColorStop(0.62, "rgba(158, 240, 255, 0.12)");
-    glow.addColorStop(1, "rgba(158, 240, 255, 0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(hand.x, hand.y, 86, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 236, 214, 0.35)";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(hand.x, hand.y, 16, 0, Math.PI * 2);
-    ctx.stroke();
+function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type)!;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(shader) || "Shader compile failed");
   }
+  return shader;
 }
 
-let filmCanvas: HTMLCanvasElement | null = null;
-let filmCtx: CanvasRenderingContext2D | null = null;
-
-function drawBubble(scene: Scene): void {
-  const { ctx, world, settings } = scene;
-  if ((world.phase !== "held" && world.phase !== "float") || world.contour.length < 3) return;
-
-  drawBubbleShadow(ctx, world);
-
-  traceContour(ctx, world);
-  ctx.save();
-  ctx.clip();
-  if (scene.webcam) drawRefraction(scene);
-  drawSoapFilm(ctx, world, settings.iridescence);
-  drawFresnelShade(ctx, world);
-  ctx.restore();
-
-  drawThinRim(ctx, world, settings.iridescence);
-  drawSpecular(ctx, world);
-}
-
-function drawBubbleShadow(ctx: CanvasRenderingContext2D, world: BubbleWorld): void {
-  ctx.save();
-  ctx.translate(world.x, world.y + world.halfThick * 0.18);
-  ctx.rotate(world.angle);
-  const shadow = ctx.createRadialGradient(0, 0, world.halfThick * 0.2, 0, 0, world.halfLen * 1.05);
-  shadow.addColorStop(0, "rgba(0, 0, 0, 0.1)");
-  shadow.addColorStop(1, "rgba(0, 0, 0, 0)");
-  ctx.fillStyle = shadow;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, world.halfLen * 1.02, world.halfThick * 0.92, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawRefraction(scene: Scene): void {
-  const { ctx, world } = scene;
-  ctx.save();
-  ctx.translate(world.x, world.y);
-  ctx.scale(1.14, 1.14);
-  ctx.translate(-world.x, -world.y - world.halfThick * 0.04);
-  drawBackground({ ...scene, dim: Math.max(0.04, scene.dim * 0.45) });
-  ctx.restore();
-  ctx.save();
-  ctx.fillStyle = "rgba(226, 238, 255, 0.07)";
-  ctx.fillRect(world.x - world.halfLen * 1.2, world.y - world.halfThick * 1.2, world.halfLen * 2.4, world.halfThick * 2.4);
-  ctx.restore();
-}
-
-function drawSoapFilm(ctx: CanvasRenderingContext2D, world: BubbleWorld, iris: number): void {
-  const pad = 4;
-  const cssW = Math.ceil(world.halfLen * 2 + pad * 2);
-  const cssH = Math.ceil(world.halfThick * 2 + pad * 2);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const pixelW = Math.max(2, Math.ceil(cssW * dpr));
-  const pixelH = Math.max(2, Math.ceil(cssH * dpr));
-  if (!filmCanvas) {
-    filmCanvas = document.createElement("canvas");
-    filmCtx = filmCanvas.getContext("2d");
-  }
-  if (!filmCtx) return;
-  if (filmCanvas.width !== pixelW || filmCanvas.height !== pixelH) {
-    filmCanvas.width = pixelW;
-    filmCanvas.height = pixelH;
-  }
-
-  const image = filmCtx.createImageData(pixelW, pixelH);
-  const data = image.data;
-  const time = world.time;
-  const stretch = world.stretch;
-  const tension = world.tension;
-
-  for (let py = 0; py < pixelH; py += 1) {
-    const ly = (py / dpr - cssH / 2) / Math.max(1, world.halfThick);
-    for (let px = 0; px < pixelW; px += 1) {
-      const lx = (px / dpr - cssW / 2) / Math.max(1, world.halfLen);
-      const r2 = lx * lx + ly * ly;
-      const i = (py * pixelW + px) * 4;
-      if (r2 >= 1) {
-        data[i + 3] = 0;
-        continue;
-      }
-      const r = Math.sqrt(r2);
-      const nz = Math.sqrt(Math.max(0, 1 - r2));
-      const fresnel = (1 - nz) ** 2.4;
-      const edgeFade = r > 0.9 ? Math.max(0, (1 - r) / 0.1) : 1;
-      const swirl =
-        Math.sin(lx * 4.2 + time * 0.55 + stretch) * 0.5 +
-        Math.cos(ly * 3.6 - time * 0.42) * 0.38 +
-        Math.sin((lx * 1.4 + ly * 2.1) * 2.6 + time * 0.85) * 0.28;
-      const thickness = 0.22 + swirl * 0.18 + (1 - nz) * 0.55 + stretch * 0.12 + tension * 0.08;
-      const hue = ((thickness * 420 + time * 18) % 360 + 360) % 360;
-      const [red, green, blue] = hslToRgb(hue, 0.78, 0.62);
-      const rim = Math.max(0, (r - 0.58) / 0.42);
-      const film = fresnel * 0.18 + rim * rim * 0.82;
-      const alpha = Math.min(0.82, film * iris * edgeFade);
-      data[i] = red;
-      data[i + 1] = green;
-      data[i + 2] = blue;
-      data[i + 3] = Math.round(alpha * 255);
-    }
-  }
-  filmCtx.putImageData(image, 0, 0);
-
-  ctx.save();
-  ctx.translate(world.x, world.y);
-  ctx.rotate(world.angle);
-  ctx.globalCompositeOperation = "source-over";
-  ctx.drawImage(filmCanvas, -cssW / 2, -cssH / 2, cssW, cssH);
-  ctx.restore();
-}
-
-function drawFresnelShade(ctx: CanvasRenderingContext2D, world: BubbleWorld): void {
-  ctx.save();
-  ctx.translate(world.x, world.y);
-  ctx.rotate(world.angle);
-  const shade = ctx.createRadialGradient(0, 0, world.halfThick * 0.18, 0, 0, Math.max(world.halfLen, world.halfThick));
-  shade.addColorStop(0, "rgba(255, 255, 255, 0)");
-  shade.addColorStop(0.78, "rgba(255, 255, 255, 0)");
-  shade.addColorStop(0.93, "rgba(255, 255, 255, 0.06)");
-  shade.addColorStop(1, "rgba(255, 255, 255, 0.16)");
-  ctx.fillStyle = shade;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, world.halfLen, world.halfThick, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawThinRim(ctx: CanvasRenderingContext2D, world: BubbleWorld, iris: number): void {
-  const pts = world.contour;
-  ctx.save();
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.strokeStyle = `rgba(255, 255, 255, ${0.28 + iris * 0.18})`;
-  ctx.lineWidth = 1.15;
-  traceContour(ctx, world);
-  ctx.stroke();
-  for (let i = 0; i < pts.length; i += 2) {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    const hue = (i / pts.length) * 280 + world.time * 28 + world.stretch * 36;
-    ctx.strokeStyle = hsla(hue, 78, 78, 0.16 + iris * 0.22);
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function traceContour(ctx: CanvasRenderingContext2D, world: BubbleWorld): void {
-  const pts = world.contour;
-  ctx.beginPath();
-  ctx.moveTo((pts[0].x + pts[pts.length - 1].x) / 2, (pts[0].y + pts[pts.length - 1].y) / 2);
-  for (let i = 0; i < pts.length; i += 1) {
-    const current = pts[i];
-    const next = pts[(i + 1) % pts.length];
-    ctx.quadraticCurveTo(current.x, current.y, (current.x + next.x) / 2, (current.y + next.y) / 2);
-  }
-  ctx.closePath();
-}
-
-function drawSpecular(ctx: CanvasRenderingContext2D, world: BubbleWorld): void {
-  ctx.save();
-  ctx.translate(world.x, world.y);
-  ctx.rotate(world.angle);
-
-  const primary = ctx.createRadialGradient(
-    -world.halfLen * 0.3,
-    -world.halfThick * 0.34,
-    1,
-    -world.halfLen * 0.26,
-    -world.halfThick * 0.3,
-    world.halfLen * 0.22,
-  );
-  primary.addColorStop(0, "rgba(255,255,255,0.92)");
-  primary.addColorStop(0.35, "rgba(255,255,255,0.38)");
-  primary.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = primary;
-  ctx.beginPath();
-  ctx.ellipse(-world.halfLen * 0.28, -world.halfThick * 0.32, world.halfLen * 0.2, world.halfThick * 0.1, -0.65, 0, Math.PI * 2);
-  ctx.fill();
-
-  const secondary = ctx.createRadialGradient(
-    world.halfLen * 0.26,
-    world.halfThick * 0.28,
-    1,
-    world.halfLen * 0.26,
-    world.halfThick * 0.28,
-    world.halfLen * 0.12,
-  );
-  secondary.addColorStop(0, "rgba(255,255,255,0.38)");
-  secondary.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = secondary;
-  ctx.beginPath();
-  ctx.ellipse(world.halfLen * 0.26, world.halfThick * 0.28, world.halfLen * 0.1, world.halfThick * 0.05, 0.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawParticles(scene: Scene): void {
-  const { ctx, world } = scene;
-  for (const wave of world.shockwaves) {
-    ctx.strokeStyle = `rgba(210, 245, 255, ${wave.life * 0.7})`;
-    ctx.lineWidth = 2.5 + wave.life * 4;
-    ctx.beginPath();
-    ctx.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  for (const p of world.particles) {
-    const alpha = Math.max(0, p.life);
-    if (p.kind === "mist") {
-      ctx.fillStyle = hsla(p.hue, 70, 82, alpha * 0.2);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * (1.05 - p.life * 0.15), 0, Math.PI * 2);
-      ctx.fill();
-    } else if (p.kind === "spark") {
-      ctx.fillStyle = hsla(p.hue, 95, 80, alpha);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 1.7, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      const radius = p.size * (0.7 + alpha * 0.4);
-      ctx.fillStyle = hsla(p.hue, 70, 80, alpha * 0.12);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = hsla(p.hue, 85, 78, alpha * 0.85);
-      ctx.lineWidth = 1.15;
-      ctx.stroke();
-      ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.45})`;
-      ctx.lineWidth = 0.7;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, radius * 0.72, -0.8, 0.6);
-      ctx.stroke();
-    }
-  }
-}
-
-function hsla(h: number, s: number, l: number, a: number): string {
-  return `hsla(${((h % 360) + 360) % 360} ${s}% ${l}% / ${a})`;
-}
-
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-  const hue = h / 360;
+function hsl(h: number, s: number, l: number): [number, number, number] {
+  const hue = ((h % 1) + 1) % 1;
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
   const p = 2 * l - q;
   const channel = (t: number): number => {
@@ -373,66 +460,5 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
     if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
     return p;
   };
-  return [
-    Math.round(channel(hue + 1 / 3) * 255),
-    Math.round(channel(hue) * 255),
-    Math.round(channel(hue - 1 / 3) * 255),
-  ];
-}
-
-export function drawIdlePreview(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  time: number,
-): void {
-  const world = previewWorld(width, height, time);
-  drawScene({
-    ctx,
-    width,
-    height,
-    video: null,
-    webcam: false,
-    dim: 0.28,
-    hands: [
-      { x: world.x - 112, y: world.y + 8, vx: 0, vy: 0, present: true, tipX: 0, tipY: 0, span: 50 },
-      { x: world.x + 112, y: world.y + 8, vx: 0, vy: 0, present: true, tipX: 0, tipY: 0, span: 50 },
-    ],
-    world,
-    settings: { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 },
-    time,
-  });
-}
-
-function previewWorld(width: number, height: number, time: number): BubbleWorld {
-  const world = {
-    phase: "held" as const,
-    x: width * 0.5,
-    y: height * 0.28 + Math.sin(time * 0.8) * 6,
-    vx: 0,
-    vy: 0,
-    angle: Math.sin(time * 0.4) * 0.08,
-    halfLen: 96 + Math.sin(time * 1.1) * 2.4,
-    halfThick: 92 + Math.cos(time * 1.2) * 2.2,
-    stretch: 1.05,
-    tension: 0.1,
-    wobbleEnergy: 0.3,
-    time,
-    contour: [] as { x: number; y: number }[],
-    particles: [],
-    shockwaves: [],
-  };
-  for (let i = 0; i < 72; i += 1) {
-    const theta = (i / 72) * Math.PI * 2;
-    const radial = 1 + Math.sin(theta * 3 + time * 2) * 0.04;
-    const lx = Math.cos(theta) * world.halfLen * radial;
-    const ly = Math.sin(theta) * world.halfThick * radial;
-    const c = Math.cos(world.angle);
-    const s = Math.sin(world.angle);
-    world.contour.push({
-      x: world.x + lx * c - ly * s,
-      y: world.y + lx * s + ly * c,
-    });
-  }
-  return world as unknown as BubbleWorld;
+  return [channel(hue + 1 / 3), channel(hue), channel(hue - 1 / 3)];
 }
