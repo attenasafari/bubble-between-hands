@@ -15,6 +15,9 @@ export type HandPointer = {
   span: number;
   openness: number;
   landmarks: Landmark[];
+  rawX: number;
+  rawY: number;
+  confidence: number;
 };
 
 export type Settings = {
@@ -56,5 +59,8 @@ export function emptyHand(): HandPointer {
     span: 48,
     openness: 0,
     landmarks: emptyLandmarks(),
+    rawX: 0,
+    rawY: 0,
+    confidence: 0,
   };
 }

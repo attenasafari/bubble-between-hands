@@ -6,6 +6,13 @@ import { HandTracker } from "./hands.ts";
 import { drawIdlePreview, FilmRenderer } from "./render.ts";
 import type { PlayMode, Settings } from "./types.ts";
 
+const nativeError = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+  const text = args.map((arg) => String(arg)).join(" ");
+  if (text.includes("Created TensorFlow Lite XNNPACK delegate")) return;
+  nativeError(...args);
+};
+
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
 const video = document.querySelector<HTMLVideoElement>("#webcam")!;
 const startEl = document.querySelector<HTMLElement>("#start")!;
@@ -46,9 +53,38 @@ let width = 0;
 let height = 0;
 let lastTs = performance.now();
 let hintText = "";
+const query = new URLSearchParams(location.search);
+const telemetryOn = query.has("telemetry");
+const debugOn = query.has("debug");
+const telemetryFrames: Record<string, number>[] = [];
+if (telemetryOn) {
+  (window as unknown as { __bubbleTelemetry: { frames: Record<string, number>[] } }).__bubbleTelemetry = {
+    frames: telemetryFrames,
+  };
+  (window as unknown as { __handDebug: () => string }).__handDebug = () => tracker.lastReject;
+  (window as unknown as { __handRaw: () => unknown }).__handRaw = () => ({
+    region: tracker.lastRegion,
+    found: tracker.lastFound,
+    log: tracker.detectLog.slice(-8),
+    raw: tracker.hands.map((hand, index) => ({
+      present: hand.present,
+      x: tracker.rawHands[index].x,
+      y: tracker.rawHands[index].y,
+      rawX: hand.rawX,
+      rawY: hand.rawY,
+    })),
+  });
+  (window as unknown as { __handPose: () => unknown }).__handPose = () =>
+    tracker.hands.map((hand) => ({
+      present: hand.present,
+      x: hand.x,
+      y: hand.y,
+      landmarks: hand.landmarks.map((point) => ({ x: point.x, y: point.y })),
+    }));
+}
 
 function resize(): void {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
   width = window.innerWidth;
   height = window.innerHeight;
   canvas.width = Math.floor(width * dpr);
@@ -203,7 +239,7 @@ function bindUi(): void {
 }
 
 function frame(ts: number): void {
-  const dt = Math.min(0.033, Math.max(0.001, (ts - lastTs) / 1000));
+  const dt = Math.min(0.12, Math.max(0.001, (ts - lastTs) / 1000));
   lastTs = ts;
   const time = ts / 1000;
 
@@ -216,7 +252,7 @@ function frame(ts: number): void {
     world.update(hands, settings, dt, width, height, reducedMotion);
     if (world.lastEvent === "spawn") audio.bloop();
     if (world.lastEvent === "pop") audio.pop(world.popEnergy);
-    audio.setHold(world.phase === "held" || world.phase === "float", world.stretch, world.tension);
+    audio.setHold(world.phase === "held", world.stretch, world.tension);
     renderer.draw({
       width,
       height,
@@ -227,8 +263,60 @@ function frame(ts: number): void {
       world,
       settings,
       time,
+      debug: debugOn,
     });
     setHint(hintFor(mode, hands, world));
+    if (telemetryOn) {
+      const film = world.films[0];
+      telemetryFrames.push({
+        t: time,
+        dt,
+        fps: 1 / Math.max((ts - (telemetryFrames.at(-1)?.tMs ?? ts - dt * 1000)) / 1000, 0.001),
+        tMs: ts,
+        rawLx: hands[0].rawX,
+        rawLy: hands[0].rawY,
+        rawRx: hands[1].rawX,
+        rawRy: hands[1].rawY,
+        lx: hands[0].x,
+        ly: hands[0].y,
+        rx: hands[1].x,
+        ry: hands[1].y,
+        lp: hands[0].present ? 1 : 0,
+        rp: hands[1].present ? 1 : 0,
+        cx: film?.cx ?? 0,
+        cy: film?.cy ?? 0,
+        midX: hands[0].present && hands[1].present ? (hands[0].x + hands[1].x) * 0.5 : 0,
+        midY: hands[0].present && hands[1].present ? (hands[0].y + hands[1].y) * 0.5 : 0,
+        centerOff:
+          film?.alive && hands[0].present && hands[1].present
+            ? Math.hypot(film.cx - (hands[0].x + hands[1].x) * 0.5, film.cy - (hands[0].y + hands[1].y) * 0.5)
+            : 0,
+        gap: hands[0].present && hands[1].present ? Math.hypot(hands[0].x - hands[1].x, hands[0].y - hands[1].y) : 0,
+        radius: film?.radius ?? 0,
+        sizeDelta:
+          film?.alive && telemetryFrames.at(-1)?.alive === 1
+            ? Math.abs((film.radius ?? 0) - (telemetryFrames.at(-1)?.radius ?? film.radius ?? 0))
+            : 0,
+        hole: film?.hole ?? 0,
+        fade: film?.fade ?? 0,
+        lc: hands[0].confidence,
+        rc: hands[1].confidence,
+        leftAx: film?.leftAnchorX ?? 0,
+        leftAy: film?.leftAnchorY ?? 0,
+        rightAx: film?.rightAnchorX ?? 0,
+        rightAy: film?.rightAnchorY ?? 0,
+        detectLag: Math.hypot((hands[0].x ?? 0) - (hands[0].rawX ?? 0), (hands[0].y ?? 0) - (hands[0].rawY ?? 0)),
+        detectMs: tracker.lastDetectMs,
+        rawN: tracker.lastRawCount,
+        detectVideo: tracker.detectMode === "video" ? 1 : 0,
+        frozen: film?.alive && (hands[0].confidence < 0.22 || hands[1].confidence < 0.22 || !(hands[0].present && hands[1].present)) ? 1 : 0,
+        strain: film?.strain ?? 0,
+        tension: film?.tension ?? 0,
+        alive: film?.alive ? 1 : 0,
+        particles: world.particles.length,
+      });
+      if (telemetryFrames.length > 4000) telemetryFrames.shift();
+    }
   }
 
   requestAnimationFrame(frame);
