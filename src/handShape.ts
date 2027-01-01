@@ -54,13 +54,13 @@ export function facingContacts(
   for (const id of ids) {
     const point = hand.landmarks[id];
     const proj = (point.x - hand.x) * nx + (point.y - hand.y) * ny;
-    if (proj < -hand.span * 0.08) continue;
+    if (proj < -hand.span * 0.02) continue;
     const closeness = dist(point, toward);
-    scored.push({ point, score: closeness - proj * 0.55 });
+    scored.push({ point, score: closeness - proj * 0.72 });
   }
   if (scored.length === 0) return [{ x: hand.x, y: hand.y }];
   scored.sort((a, b) => a.score - b.score);
-  return scored.slice(0, 7).map((item) => item.point);
+  return scored.slice(0, 8).map((item) => item.point);
 }
 
 export function handInsideFrame(

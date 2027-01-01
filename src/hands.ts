@@ -27,15 +27,15 @@ type SlotFilter = {
 
 function makeSlotFilter(): SlotFilter {
   return {
-    x: new OneEuroFilter(6.4, 0.12, 1.0),
-    y: new OneEuroFilter(6.4, 0.12, 1.0),
-    tipX: new OneEuroFilter(7.2, 0.14, 1.0),
-    tipY: new OneEuroFilter(7.2, 0.14, 1.0),
-    span: new OneEuroFilter(3.4, 0.04, 1.0),
-    openness: new OneEuroFilter(3.2, 0.036, 1.0),
+    x: new OneEuroFilter(8.2, 0.18, 1.0),
+    y: new OneEuroFilter(8.2, 0.18, 1.0),
+    tipX: new OneEuroFilter(9.0, 0.2, 1.0),
+    tipY: new OneEuroFilter(9.0, 0.2, 1.0),
+    span: new OneEuroFilter(4.2, 0.05, 1.0),
+    openness: new OneEuroFilter(3.6, 0.04, 1.0),
     landmarks: Array.from({ length: 21 }, () => ({
-      x: new OneEuroFilter(7.6, 0.15, 1.0),
-      y: new OneEuroFilter(7.6, 0.15, 1.0),
+      x: new OneEuroFilter(9.4, 0.22, 1.0),
+      y: new OneEuroFilter(9.4, 0.22, 1.0),
     })),
   };
 }
@@ -67,7 +67,7 @@ function rawFromLandmarks(landmarks: Landmark[], score: number, label: string): 
 }
 
 function plausibleHand(hand: RawHand, canvasW: number, canvasH: number): boolean {
-  if (hand.score < 0.46) return false;
+  if (hand.score < 0.52) return false;
   if (hand.span < 22) return false;
   if (hand.x < -12 || hand.y < -12 || hand.x > canvasW + 12 || hand.y > canvasH + 12) return false;
   let minX = Infinity;
@@ -181,7 +181,7 @@ export class HandTracker {
       return;
     }
     this.lastVideoTime = video.currentTime;
-    this.prepareDetectFrame(video, this.usingCpu ? 416 : 480);
+    this.prepareDetectFrame(video, this.usingCpu ? 448 : 544);
     const started = performance.now();
     const detectDt = this.lastDetectAt > 0 ? Math.min(0.12, Math.max(dt, (started - this.lastDetectAt) / 1000)) : dt;
     this.lastDetectAt = started;
@@ -231,10 +231,7 @@ export class HandTracker {
     raw.sort((a, b) => b.score - a.score);
     const unique: RawHand[] = [];
     for (const hand of raw) {
-      const duplicate = unique.some((kept) => {
-        const wristGap = dist(kept.landmarks[0], hand.landmarks[0]);
-        return meanLandmarkDistance(kept, hand) < 26 || (wristGap < 30 && dist(kept, hand) < 36);
-      });
+      const duplicate = unique.some((kept) => handsOverlap(kept, hand));
       if (!duplicate) unique.push(hand);
     }
     return unique;
@@ -273,13 +270,15 @@ export class HandTracker {
     const used = new Set<number>();
     for (const slot of [0, 1]) {
       const current = this.slots[slot];
+      const other = this.slots[slot === 0 ? 1 : 0];
       let best = -1;
       let bestCost = 1e9;
       for (let i = 0; i < raw.length; i += 1) {
         if (used.has(i)) continue;
+        if (other.present && handsOverlap(other, raw[i])) continue;
         let cost = current.present ? dist(current, raw[i]) : slot === 0 ? raw[i].x : -raw[i].x;
         if (this.labels[slot] && raw[i].label && this.labels[slot] !== raw[i].label) cost += 70;
-        if (raw[i].score < 0.5) cost += 28;
+        if (raw[i].score < 0.58) cost += 28;
         if (cost < bestCost) {
           bestCost = cost;
           best = i;
@@ -351,14 +350,14 @@ export class HandTracker {
       const inv = 1 / Math.max(dt, 0.001);
       hand.vx = hand.vx * 0.42 + (hand.x - prevX) * inv * 0.58;
       hand.vy = hand.vy * 0.42 + (hand.y - prevY) * inv * 0.58;
-      const lead = Math.min(0.078, Math.max(0.018, this.detectCost * 0.92 + 0.01));
-      hand.x += hand.vx * lead;
-      hand.y += hand.vy * lead;
-      hand.tipX += filter.tipX.velocity * lead;
-      hand.tipY += filter.tipY.velocity * lead;
+      const lead = Math.min(0.062, Math.max(0.016, this.detectCost * 0.78 + 0.008));
+      hand.x += clampLead(hand.vx * lead, 22);
+      hand.y += clampLead(hand.vy * lead, 22);
+      hand.tipX += clampLead(filter.tipX.velocity * lead, 26);
+      hand.tipY += clampLead(filter.tipY.velocity * lead, 26);
       for (let i = 0; i < 21; i += 1) {
-        hand.landmarks[i].x += filter.landmarks[i].x.velocity * lead;
-        hand.landmarks[i].y += filter.landmarks[i].y.velocity * lead;
+        hand.landmarks[i].x += clampLead(filter.landmarks[i].x.velocity * lead, 26);
+        hand.landmarks[i].y += clampLead(filter.landmarks[i].y.velocity * lead, 26);
       }
     }
     hand.rawX = raw.x;
@@ -368,17 +367,14 @@ export class HandTracker {
   }
 
   private holdOrPredict(dt: number): void {
-    for (let slot = 0; slot < 2; slot += 1) {
-      if (!this.slots[slot].present) continue;
-      this.predictSlot(slot, dt);
-    }
+    void dt;
   }
 
   private predictSlot(slot: number, dt: number): void {
     const hand = this.slots[slot];
     if (!hand.present) return;
     const other = this.slots[slot === 0 ? 1 : 0];
-    const hold = other.present ? 0.28 : 0.18;
+    const hold = other.present ? 0.11 : 0.08;
     if (this.lostFor[slot] > hold) {
       hand.present = false;
       hand.confidence = 0;
@@ -421,8 +417,7 @@ export class HandTracker {
     const left = this.slots[0];
     const right = this.slots[1];
     if (!left.present || !right.present) return;
-    const wristGap = dist(left.landmarks[0], right.landmarks[0]);
-    if (dist(left, right) > 20 || wristGap > 26) return;
+    if (!handsOverlap(left, right)) return;
     const drop = left.confidence <= right.confidence ? 0 : 1;
     this.slots[drop].present = false;
     this.slots[drop].confidence = 0;
@@ -431,10 +426,53 @@ export class HandTracker {
   }
 }
 
-function meanLandmarkDistance(a: RawHand, b: RawHand): number {
+function meanLandmarkDistance(
+  a: { landmarks: Landmark[] },
+  b: { landmarks: Landmark[] },
+): number {
   let sum = 0;
   for (let i = 0; i < 21; i += 1) sum += dist(a.landmarks[i], b.landmarks[i]);
   return sum / 21;
+}
+
+function handsOverlap(
+  a: { x: number; y: number; landmarks: Landmark[] },
+  b: { x: number; y: number; landmarks: Landmark[] },
+): boolean {
+  const mean = meanLandmarkDistance(a, b);
+  const wristGap = dist(a.landmarks[0], b.landmarks[0]);
+  const palmGap = Math.hypot(a.x - b.x, a.y - b.y);
+  if (mean < 34 || wristGap < 32) return true;
+  if (mean < 52 && wristGap < 58 && palmGap < 64) return true;
+  return boxIou(a.landmarks, b.landmarks) > 0.74 && palmGap < 78;
+}
+
+function boxIou(a: Landmark[], b: Landmark[]): number {
+  const box = (points: Landmark[]) => {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const point of points) {
+      minX = Math.min(minX, point.x);
+      minY = Math.min(minY, point.y);
+      maxX = Math.max(maxX, point.x);
+      maxY = Math.max(maxY, point.y);
+    }
+    return { minX, minY, maxX, maxY };
+  };
+  const left = box(a);
+  const right = box(b);
+  const ix = Math.max(0, Math.min(left.maxX, right.maxX) - Math.max(left.minX, right.minX));
+  const iy = Math.max(0, Math.min(left.maxY, right.maxY) - Math.max(left.minY, right.minY));
+  const inter = ix * iy;
+  const areaA = Math.max(1, (left.maxX - left.minX) * (left.maxY - left.minY));
+  const areaB = Math.max(1, (right.maxX - right.minX) * (right.maxY - right.minY));
+  return inter / (areaA + areaB - inter);
+}
+
+function clampLead(value: number, limit: number): number {
+  return Math.max(-limit, Math.min(limit, value));
 }
 
 function publicAsset(path: string): string {
@@ -451,8 +489,8 @@ async function createLandmarker(delegate: "GPU" | "CPU"): Promise<HandLandmarker
     },
     runningMode: "VIDEO",
     numHands: 2,
-    minHandDetectionConfidence: 0.45,
-    minHandPresenceConfidence: 0.42,
-    minTrackingConfidence: 0.42,
+    minHandDetectionConfidence: 0.55,
+    minHandPresenceConfidence: 0.48,
+    minTrackingConfidence: 0.48,
   });
 }

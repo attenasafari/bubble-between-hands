@@ -96,7 +96,8 @@ export class FilmWorld {
       hands[0].present &&
       hands[1].present &&
       handInsideFrame(hands[0], width, height) &&
-      handInsideFrame(hands[1], width, height);
+      handInsideFrame(hands[1], width, height) &&
+      !handsShareSkin(hands[0], hands[1]);
     const film = this.ensureFilm();
 
     if (film.retract > 0) {
@@ -106,7 +107,7 @@ export class FilmWorld {
       this.updateHeld(film, hands, settings, step, width, height, reducedMotion);
     } else if (film.alive) {
       this.lostHold += step;
-      if (this.lostHold < 0.3) {
+      if (this.lostHold < 0.12) {
         this.coast(film, step);
       } else {
         film.alive = false;
@@ -180,7 +181,7 @@ export class FilmWorld {
     }
 
     film.age += dt;
-    film.birth = Math.min(1, film.birth + dt / 0.055);
+    film.birth = Math.min(1, film.birth + dt / 0.04);
     const born = easeOutCubic(film.birth);
     film.leftContacts = leftContacts;
     film.rightContacts = rightContacts;
@@ -189,7 +190,7 @@ export class FilmWorld {
     const bob = Math.sin(this.time * Math.PI * 2 * 0.32) * (reducedMotion ? 0.5 : 1.8);
     const targetX = (leftAnchor.x + rightAnchor.x) * 0.5;
     const targetY = (leftAnchor.y + rightAnchor.y) * 0.5 + bob;
-    const followCenter = 1 - Math.exp(-dt * (reducedMotion ? 28 : 34));
+    const followCenter = 1 - Math.exp(-dt * (reducedMotion ? 36 : 48));
     const prevCx = film.cx;
     const prevCy = film.cy;
     film.cx += (targetX - film.cx) * followCenter;
@@ -197,12 +198,14 @@ export class FilmWorld {
     film.vx = (film.cx - prevCx) / Math.max(dt, 0.001);
     film.vy = (film.cy - prevCy) / Math.max(dt, 0.001);
 
-    const maxRadius = Math.min(width, height) * 0.38;
-    const holdRadius = Math.max(26, (left.span + right.span) * 0.34);
-    const reach = Math.max(contactGap * 0.54, gap * 0.42) + Math.min(left.span, right.span) * 0.1;
-    const targetRadius = clamp(Math.max(reach, holdRadius), 16, maxRadius) * born;
+    const maxRadius = Math.min(width, height) * 0.36;
+    const reach = contactGap * 0.52 + Math.min(left.span, right.span) * 0.08;
+    let targetRadius = clamp(reach, 14, maxRadius) * born;
+    if (film.age > 0.12 && targetRadius > film.radius + Math.max(36, film.radius * 0.42)) {
+      targetRadius = film.radius + Math.max(18, film.radius * 0.22);
+    }
     const prevRadius = film.radius;
-    const follow = 1 - Math.exp(-dt * 20);
+    const follow = 1 - Math.exp(-dt * 26);
     film.radius += (targetRadius - film.radius) * follow;
     film.radiusVel = (film.radius - prevRadius) / Math.max(dt, 0.001);
     film.radius = Math.max(10, film.radius);
@@ -247,7 +250,7 @@ export class FilmWorld {
     film.cy = (leftAnchor.y + rightAnchor.y) * 0.5;
     film.vx = 0;
     film.vy = 0;
-    film.radius = Math.max(12, Math.min(gap, dist(leftAnchor, rightAnchor)) * 0.22);
+    film.radius = Math.max(14, Math.min(gap, dist(leftAnchor, rightAnchor)) * 0.28);
     film.radiusVel = 18;
     film.openness = film.radius;
     film.tension = 0;
@@ -326,16 +329,16 @@ export class FilmWorld {
           Math.max(0, dirY) * film.radius * 0.04;
 
         const open = clamp(gap / Math.max(42, (left.span + right.span) * 0.48), 0.35, 1);
-        if (along < -0.42) {
+        if (along < -0.5) {
           const contact = nearestContact(tx, ty, film.leftContacts, leftAnchor);
-          const pull = clamp((-along - 0.42) / 0.58, 0, 1) * open;
-          tx += (contact.x - tx) * (0.1 + pull * 0.34);
-          ty += (contact.y - ty) * (0.1 + pull * 0.34);
-        } else if (along > 0.42) {
+          const pull = clamp((-along - 0.5) / 0.5, 0, 1) * open;
+          tx += (contact.x - tx) * (0.08 + pull * 0.22);
+          ty += (contact.y - ty) * (0.08 + pull * 0.22);
+        } else if (along > 0.5) {
           const contact = nearestContact(tx, ty, film.rightContacts, rightAnchor);
-          const pull = clamp((along - 0.42) / 0.58, 0, 1) * open;
-          tx += (contact.x - tx) * (0.1 + pull * 0.34);
-          ty += (contact.y - ty) * (0.1 + pull * 0.34);
+          const pull = clamp((along - 0.5) / 0.5, 0, 1) * open;
+          tx += (contact.x - tx) * (0.08 + pull * 0.22);
+          ty += (contact.y - ty) * (0.08 + pull * 0.22);
         }
 
         if (film.tension > 0.38) {
@@ -360,8 +363,8 @@ export class FilmWorld {
         const dx = point.x - film.cx;
         const dy = point.y - film.cy;
         const d = Math.hypot(dx, dy) || 1;
-        const minR = film.radius * 0.78;
-        const maxR = film.radius * 1.22;
+        const minR = film.radius * 0.86;
+        const maxR = film.radius * 1.14;
         if (d < minR || d > maxR) {
           const clamped = clamp(d, minR, maxR);
           point.x = film.cx + (dx / d) * clamped;
@@ -484,6 +487,14 @@ export class FilmWorld {
     }
     this.particles = this.particles.filter((p) => p.life > 0);
   }
+}
+
+function handsShareSkin(a: HandPointer, b: HandPointer): boolean {
+  let sum = 0;
+  for (let i = 0; i < 21; i += 1) sum += dist(a.landmarks[i], b.landmarks[i]);
+  const mean = sum / 21;
+  const wrist = dist(a.landmarks[0], b.landmarks[0]);
+  return mean < 34 || (wrist < 32 && dist(a, b) < 48);
 }
 
 function wrapAngle(value: number): number {
