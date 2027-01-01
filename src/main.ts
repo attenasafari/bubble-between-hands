@@ -216,7 +216,7 @@ function frame(ts: number): void {
     world.update(hands, settings, dt, width, height, reducedMotion);
     if (world.lastEvent === "spawn") audio.bloop();
     if (world.lastEvent === "pop") audio.pop(world.popEnergy);
-    audio.setHold(world.phase === "held", world.stretch, world.tension);
+    audio.setHold(world.phase === "held" || world.phase === "float", world.stretch, world.tension);
     renderer.draw({
       width,
       height,

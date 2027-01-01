@@ -110,8 +110,8 @@ void main() {
   vec3 bg = texture2D(uBg, uv + vec2(refract.x, -refract.y)).rgb;
   vec3 film = interference(thickness);
 
-  vec3 color = mix(bg, film, (0.18 + fresnel * 0.34 + n * 0.12) * uIris);
-  color += film * (0.08 + fresnel * 0.18) * uIris;
+  vec3 color = mix(bg, film, (0.26 + fresnel * 0.32 + n * 0.14) * uIris);
+  color += film * (0.1 + fresnel * 0.16) * uIris;
 
   vec2 light = normalize(vec2(-0.42, -0.78) + uVel * 0.0008);
   float spec = pow(max(0.0, dot(normalize(vec3(local, nz + 0.15)), normalize(vec3(light, 0.85)))), 28.0);
@@ -121,7 +121,7 @@ void main() {
   color += vec3(0.95, 0.97, 1.0) * rim * 0.22;
   color += film * rim * 0.2 * uIris;
 
-  float alpha = 0.14 + fresnel * 0.28 + rim * 0.16 + n * 0.08 + uTension * 0.06;
+  float alpha = 0.24 + fresnel * 0.26 + rim * 0.18 + n * 0.08 + uTension * 0.08;
   alpha *= 0.55 + uIris * 0.45;
   gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.78));
 }
@@ -293,7 +293,7 @@ export class FilmRenderer {
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uTime"), scene.time);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uTension"), film.tension);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uIris"), scene.settings.iridescence);
-    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uOpen"), film.openness);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uOpen"), Math.min(1, film.stretch / 3));
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uRadius"), Math.max(16, Math.sqrt(Math.max(1, film.area) / Math.PI)));
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.filmTex);
@@ -342,17 +342,25 @@ export class FilmRenderer {
 }
 
 export function drawIdlePreview(renderer: FilmRenderer, width: number, height: number, time: number): void {
-  const hand = emptyHand();
-  hand.present = true;
-  hand.x = width * 0.5;
-  hand.y = height * 0.3;
-  hand.span = 78;
-  hand.openness = 0.62 + Math.sin(time * 0.6) * 0.05;
-  fillDemoLandmarks(hand, hand.openness, -0.12);
+  const left = emptyHand();
+  const right = emptyHand();
+  const gap = 78 + Math.sin(time * 0.7) * 4;
+  left.present = true;
+  right.present = true;
+  left.x = width * 0.5 - gap / 2;
+  right.x = width * 0.5 + gap / 2;
+  left.y = height * 0.3;
+  right.y = height * 0.3;
+  left.span = 64;
+  right.span = 64;
+  left.openness = 0.9;
+  right.openness = 0.9;
+  fillDemoLandmarks(left, 0.9, 0.65);
+  fillDemoLandmarks(right, 0.9, -0.65);
   const world = new FilmWorld();
-  world.update([hand, emptyHand()], { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 }, 0.016, width, height, false);
-  for (let i = 0; i < 48; i += 1) {
-    world.update([hand, emptyHand()], { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 }, 0.016, width, height, false);
+  const settings = { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 };
+  for (let i = 0; i < 36; i += 1) {
+    world.update([left, right], settings, 0.016, width, height, false);
   }
   renderer.draw({
     width,
@@ -360,9 +368,9 @@ export function drawIdlePreview(renderer: FilmRenderer, width: number, height: n
     video: null,
     webcam: false,
     dim: 0.28,
-    hands: [hand, emptyHand()],
+    hands: [left, right],
     world,
-    settings: { popStretch: 2.25, iridescence: 0.9, wobble: 0.8, dim: 0.28 },
+    settings,
     time,
   });
 }
