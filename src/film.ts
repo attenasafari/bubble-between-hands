@@ -170,7 +170,7 @@ export class FilmWorld {
 
     if (!film.alive) {
       if (!this.needsJoin && paired && gap < birthGap && gap > 10) {
-        this.spawn(film, left, right, leftAnchor, rightAnchor, gap);
+        this.spawn(film, left, right, leftAnchor, rightAnchor);
       }
       return;
     }
@@ -199,8 +199,9 @@ export class FilmWorld {
     film.vy = (film.cy - prevCy) / Math.max(dt, 0.001);
 
     const maxRadius = Math.min(width, height) * 0.36;
-    const reach = contactGap * 0.52 + Math.min(left.span, right.span) * 0.08;
-    let targetRadius = clamp(reach, 14, maxRadius) * born;
+    const holdRadius = Math.min(left.span, right.span) * 0.42;
+    const reach = Math.max(contactGap * 0.56, holdRadius) + Math.min(left.span, right.span) * 0.06;
+    let targetRadius = clamp(reach, 18, maxRadius) * born;
     if (film.age > 0.12 && targetRadius > film.radius + Math.max(36, film.radius * 0.42)) {
       targetRadius = film.radius + Math.max(18, film.radius * 0.22);
     }
@@ -238,7 +239,6 @@ export class FilmWorld {
     right: HandPointer,
     leftAnchor: Landmark,
     rightAnchor: Landmark,
-    gap: number,
   ): void {
     film.alive = true;
     film.age = 0;
@@ -250,7 +250,7 @@ export class FilmWorld {
     film.cy = (leftAnchor.y + rightAnchor.y) * 0.5;
     film.vx = 0;
     film.vy = 0;
-    film.radius = Math.max(14, Math.min(gap, dist(leftAnchor, rightAnchor)) * 0.28);
+    film.radius = Math.max(18, Math.min(left.span, right.span) * 0.34);
     film.radiusVel = 18;
     film.openness = film.radius;
     film.tension = 0;
@@ -494,7 +494,7 @@ function handsShareSkin(a: HandPointer, b: HandPointer): boolean {
   for (let i = 0; i < 21; i += 1) sum += dist(a.landmarks[i], b.landmarks[i]);
   const mean = sum / 21;
   const wrist = dist(a.landmarks[0], b.landmarks[0]);
-  return mean < 34 || (wrist < 32 && dist(a, b) < 48);
+  return mean < 26 || (wrist < 28 && dist(a, b) < 40);
 }
 
 function wrapAngle(value: number): number {
