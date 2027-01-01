@@ -65,6 +65,7 @@ uniform float uShrink;
 uniform float uSwirl;
 uniform float uHole;
 uniform float uRupture;
+uniform float uFade;
 uniform float uExposure;
 uniform float uDim;
 uniform float uWebcam;
@@ -106,9 +107,9 @@ vec3 thinFilm(float thickness, float cosTheta) {
     weight += (rgb.r + rgb.g + rgb.b) / 3.0;
   }
   vec3 soap = sum / max(0.001, weight);
-  soap = mix(soap, vec3(0.93, 0.78, 0.46), smoothstep(540.0, 300.0, thickness) * (0.35 + uTension * 0.65));
-  float black = smoothstep(110.0, 36.0, thickness);
-  soap *= 1.0 - black * 0.78;
+  soap = mix(soap, vec3(0.9, 0.93, 0.97), smoothstep(540.0, 300.0, thickness) * 0.08);
+  float thin = smoothstep(140.0, 48.0, thickness);
+  soap = mix(soap, vec3(0.78, 0.86, 0.92), thin * 0.18);
   return soap;
 }
 
@@ -116,9 +117,10 @@ void main() {
   vec2 uv = vec2(vWorld.x / uRes.x, 1.0 - vWorld.y / uRes.y);
   vec2 local = (vWorld - uCenter) / max(10.0, uRadius);
   float r = length(local);
-  float ang = atan(local.y, local.x);
-  float delta = abs(atan(sin(ang - uRupture), cos(ang - uRupture)));
-  if (uHole > 0.001 && delta < uHole * 3.14159265) discard;
+  vec2 holeOrigin = vec2(cos(uRupture), sin(uRupture)) * 0.98;
+  float holeDist = length(local - holeOrigin);
+  float holeR = uHole * 2.25;
+  if (uHole > 0.001 && holeDist < holeR) discard;
 
   float nz = sqrt(max(0.0, 1.0 - min(r, 0.985) * min(r, 0.985)));
   float fresnel = pow(1.0 - nz, 2.15);
@@ -153,38 +155,35 @@ void main() {
   }
   vec3 film = thinFilm(thickness, max(0.18, nz));
 
-  float rim = smoothstep(0.62, 0.995, r);
-  float filmAmt = (0.16 + fresnel * 0.42 + rim * 0.46 + n * 0.03 + uTension * 0.16) * uIris;
+  float rim = smoothstep(0.968, 0.988, r) * (1.0 - smoothstep(0.996, 1.01, r));
+  float filmAmt = (0.16 + fresnel * 0.2 + rim * 0.1 + n * 0.012 + uTension * 0.04) * uIris;
   vec3 color = mix(bg, film, filmAmt);
-  color = mix(color, bg, (1.0 - fresnel) * 0.08);
-  color += film * (fresnel * 0.12 + rim * 0.2) * uIris;
+  color = mix(color, bg, (1.0 - fresnel) * 0.22);
+  color += film * (fresnel * 0.025 + rim * 0.035) * uIris;
 
   vec2 light = normalize(vec2(-0.36, -0.84) + uVel * 0.0006);
   float ndotl = max(0.0, dot(normalize(vec3(local, nz + 0.1)), normalize(vec3(light, 0.92))));
-  float spec = pow(ndotl, 220.0);
-  float bloom = pow(ndotl, 18.0);
-  color += vec3(1.0, 0.995, 0.98) * spec * (0.86 + uExposure * 0.16);
-  color += vec3(1.0, 0.985, 0.96) * bloom * 0.11;
+  float spec = pow(ndotl, 520.0);
+  float softSpec = pow(max(0.0, dot(normalize(vec3(local, nz + 0.08)), normalize(vec3(-light.x * 0.4, -0.2, 0.9)))), 180.0);
+  color += vec3(0.92, 0.95, 0.98) * min(spec * 0.12, 0.055);
+  color += vec3(0.86, 0.9, 0.95) * min(softSpec * 0.03, 0.016);
 
-  color += film * rim * 0.22 * uIris;
-  color *= 1.0 - smoothstep(0.4, 1.08, local.y) * 0.03;
-  color *= 1.0 - rim * 0.04;
-
-  float leftNear = 1.0 - smoothstep(uRadius * 0.04, uRadius * 0.48, distance(vWorld, uLeftContact));
-  float rightNear = 1.0 - smoothstep(uRadius * 0.04, uRadius * 0.48, distance(vWorld, uRightContact));
-  float contactBand = max(leftNear, rightNear) * smoothstep(0.18, 0.98, r);
-  color *= 1.0 - contactBand * 0.34;
-  color += film * contactBand * 0.16 * uIris;
+  float leftNear = 1.0 - smoothstep(uRadius * 0.04, uRadius * 0.36, distance(vWorld, uLeftContact));
+  float rightNear = 1.0 - smoothstep(uRadius * 0.04, uRadius * 0.36, distance(vWorld, uRightContact));
+  float contactBand = max(leftNear, rightNear) * smoothstep(0.28, 0.98, r);
+  color *= 1.0 - contactBand * 0.08;
 
   if (uHole > 0.001) {
-    float rimHole = 1.0 - smoothstep(0.0, 0.22, delta - uHole * 3.14159265);
-    color += vec3(0.95, 0.97, 1.0) * rimHole * 0.24;
+    float rimHole = 1.0 - smoothstep(0.0, 0.028, abs(holeDist - holeR));
+    color = mix(color, film, rimHole * 0.42);
+    color += vec3(0.78, 0.86, 0.92) * rimHole * 0.05;
   }
 
-  color *= 0.97 + uExposure * 0.08;
-  float alpha = 0.28 + fresnel * 0.36 + rim * 0.38 + n * 0.015 + contactBand * 0.12;
-  alpha *= 0.94 + uIris * 0.04;
-  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.92));
+  float alpha = 0.28 + fresnel * 0.16 + rim * 0.1 + n * 0.01 + contactBand * 0.02;
+  if (uHole > 0.001) alpha = max(alpha, 0.34);
+  alpha *= 0.96 + uIris * 0.02;
+  alpha *= clamp(uFade, 0.0, 1.0);
+  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.58));
 }
 `;
 
@@ -197,11 +196,33 @@ void main() {
 }
 `;
 
+const DROP_FRAG = `
+precision highp float;
+uniform vec2 uCenter;
+uniform float uRadius;
+uniform vec3 uColor;
+uniform float uAlpha;
+uniform float uMist;
+varying vec2 vWorld;
+void main() {
+  vec2 local = (vWorld - uCenter) / max(uRadius, 0.6);
+  float d = length(local);
+  if (d > 1.0) discard;
+  float body = smoothstep(1.0, 0.42, d);
+  float core = smoothstep(0.62, 0.05, d);
+  float glint = smoothstep(0.34, 0.0, length(local - vec2(-0.28, -0.3)));
+  vec3 color = mix(uColor, vec3(0.82, 0.9, 0.96), glint * (uMist > 0.5 ? 0.15 : 0.48));
+  float alpha = uAlpha * (uMist > 0.5 ? body * 0.62 : body * 0.88 + core * 0.34);
+  gl_FragColor = vec4(color, alpha);
+}
+`;
+
 export class FilmRenderer {
   private gl: WebGLRenderingContext;
   private bgProg: WebGLProgram;
   private filmProg: WebGLProgram;
   private particleProg: WebGLProgram;
+  private dropProg: WebGLProgram;
   private quad: WebGLBuffer;
   private mesh: WebGLBuffer;
   private bgTex: WebGLTexture;
@@ -220,6 +241,7 @@ export class FilmRenderer {
     this.bgProg = makeProgram(gl, VERT, BG_FRAG);
     this.filmProg = makeProgram(gl, VERT, FILM_FRAG);
     this.particleProg = makeProgram(gl, VERT, PARTICLE_FRAG);
+    this.dropProg = makeProgram(gl, VERT, DROP_FRAG);
     this.quad = gl.createBuffer()!;
     this.mesh = gl.createBuffer()!;
     this.bgTex = makeTexture(gl);
@@ -251,8 +273,6 @@ export class FilmRenderer {
       if ((film.alive || film.retract > 0) && film.contour.length > 2) {
         this.drawContact(scene, film);
         this.drawFilm(scene, film);
-        this.drawContactRim(film);
-        this.drawSpill(scene, film);
       }
     }
     if (scene.debug) this.drawDebug(scene);
@@ -332,37 +352,10 @@ export class FilmRenderer {
     for (const point of contacts) {
       const near = Math.hypot(point.x - film.cx, point.y - film.cy);
       if (near > film.radius * 1.55) continue;
-      const reach = Math.max(12, Math.min(26, film.radius * 0.18));
-      this.drawSoftDisk(point.x, point.y + 1.6, reach, [0.04, 0.024, 0.016], 0.34);
+      const reach = Math.max(8, Math.min(16, film.radius * 0.1));
+      this.drawSoftDisk(point.x, point.y + 1.2, reach, [0.05, 0.03, 0.02], 0.16);
     }
     void scene;
-  }
-
-  private drawContactRim(film: SoapFilm): void {
-    const contacts = [...film.leftContacts, ...film.rightContacts];
-    for (const point of contacts) {
-      const near = Math.hypot(point.x - film.cx, point.y - film.cy);
-      if (near > film.radius * 1.5) continue;
-      const reach = Math.max(7, Math.min(13, film.radius * 0.08));
-      this.drawSoftDisk(point.x, point.y + 0.3, reach, [0.04, 0.022, 0.014], 0.1);
-    }
-  }
-
-  private drawSpill(scene: Scene, film: SoapFilm): void {
-    const phase = film.swirl * 1.7 + scene.time * 0.8;
-    const tint: [number, number, number] = [
-      0.62 + 0.16 * Math.sin(phase),
-      0.7 + 0.12 * Math.sin(phase + 2.1),
-      0.78 + 0.1 * Math.sin(phase + 4.2),
-    ];
-    const contacts = [...film.leftContacts, ...film.rightContacts];
-    for (const point of contacts) {
-      const near = Math.hypot(point.x - film.cx, point.y - film.cy);
-      const falloff = Math.max(0, 1 - Math.abs(near - film.radius) / Math.max(16, film.radius * 0.34));
-      if (falloff <= 0.18) continue;
-      const radius = Math.max(16, Math.min(40, film.radius * 0.3)) * (0.9 + falloff * 0.16);
-      this.drawSoftDisk(point.x, point.y, radius, tint, 0.2 * falloff, true);
-    }
   }
 
   private drawDebug(scene: Scene): void {
@@ -426,6 +419,7 @@ export class FilmRenderer {
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uSwirl"), film.swirl);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uHole"), film.hole);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uRupture"), film.ruptureAngle);
+    gl.uniform1f(gl.getUniformLocation(this.filmProg, "uFade"), film.fade);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uExposure"), this.exposure);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uDim"), scene.dim);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uWebcam"), scene.webcam ? 1 : 0);
@@ -439,11 +433,44 @@ export class FilmRenderer {
 
   private drawParticles(scene: Scene): void {
     for (const p of scene.world.particles) {
-      const alpha = Math.max(0, p.life) * (p.kind === "mist" ? 0.16 : 0.72);
-      const size = p.size * (p.kind === "mist" ? 1.6 : 1.15);
-      const shade = p.kind === "mist" ? 0.86 : 0.93;
-      this.drawFan(circlePoints(p.x, p.y, size, 8), p.x, p.y, [shade, shade, shade * 0.98], alpha);
+      const life = Math.max(0, p.life);
+      if (p.kind === "mist") {
+        this.drawDroplet(p.x, p.y, p.size * 1.45, [0.55, 0.66, 0.74], life * 0.55, true);
+        continue;
+      }
+      const hue = ((p.hue % 360) + 360) % 360;
+      const tint = hueTint(hue);
+      this.drawDroplet(p.x, p.y + p.size * 0.16, p.size * 1.15, [0.12, 0.16, 0.22], life * 0.42, true);
+      this.drawDroplet(p.x, p.y, p.size, tint, Math.min(0.96, life * 0.95), false);
     }
+  }
+
+  private drawDroplet(
+    x: number,
+    y: number,
+    radius: number,
+    color: [number, number, number],
+    alpha: number,
+    mist: boolean,
+  ): void {
+    const gl = this.gl;
+    const pts = circlePoints(x, y, radius, 18);
+    const verts = [x, y];
+    for (const point of pts) verts.push(point.x, point.y);
+    verts.push(pts[0].x, pts[0].y);
+    gl.useProgram(this.dropProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.mesh);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+    const loc = gl.getAttribLocation(this.dropProg, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform2f(gl.getUniformLocation(this.dropProg, "uRes"), this.width, this.height);
+    gl.uniform2f(gl.getUniformLocation(this.dropProg, "uCenter"), x, y);
+    gl.uniform1f(gl.getUniformLocation(this.dropProg, "uRadius"), radius);
+    gl.uniform3f(gl.getUniformLocation(this.dropProg, "uColor"), color[0], color[1], color[2]);
+    gl.uniform1f(gl.getUniformLocation(this.dropProg, "uAlpha"), alpha);
+    gl.uniform1f(gl.getUniformLocation(this.dropProg, "uMist"), mist ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, verts.length / 2);
   }
 
   private drawSoftDisk(
@@ -536,10 +563,22 @@ export function drawIdlePreview(renderer: FilmRenderer, width: number, height: n
 }
 
 function fanVertices(film: SoapFilm): number[] {
+  const contour = film.contour.length >= 8 ? film.contour : circlePoints(film.cx, film.cy, Math.max(12, film.radius), 48);
   const verts = [film.cx, film.cy];
-  for (const point of film.contour) verts.push(point.x, point.y);
-  verts.push(film.contour[0].x, film.contour[0].y);
+  for (const point of contour) verts.push(point.x, point.y);
+  verts.push(contour[0].x, contour[0].y);
   return verts;
+}
+
+function hueTint(hue: number): [number, number, number] {
+  const h = hue / 60;
+  const x = 1 - Math.abs((h % 2) - 1);
+  if (h < 1) return [0.72, 0.62 + x * 0.18, 0.78];
+  if (h < 2) return [0.62 + x * 0.12, 0.78, 0.86];
+  if (h < 3) return [0.58, 0.74 + x * 0.1, 0.88];
+  if (h < 4) return [0.62, 0.7, 0.78 + x * 0.12];
+  if (h < 5) return [0.74, 0.66, 0.84];
+  return [0.8, 0.7, 0.76];
 }
 
 const FINGERS = [

@@ -31,6 +31,7 @@ type InitMessage = {
   type: "init";
   wasm: string;
   model: string;
+  mode?: "image" | "video";
 };
 
 type DetectMessage = {
@@ -45,6 +46,8 @@ type WorkerRequest = InitMessage | DetectMessage;
 
 let landmarker: HandLandmarker | null = null;
 let imageLandmarker: HandLandmarker | null = null;
+let preferVideo = false;
+let activeDelegate = "unknown";
 
 async function createLandmarker(wasm: string, model: string, delegate: "GPU" | "CPU"): Promise<HandLandmarker> {
   const vision = await FilesetResolver.forVisionTasks(wasm, true);
@@ -76,8 +79,24 @@ async function createImageLandmarker(wasm: string, model: string): Promise<HandL
 }
 
 async function pickLandmarker(wasm: string, model: string): Promise<HandLandmarker> {
+  if (preferVideo) {
+    const gpu = await createLandmarker(wasm, model, "GPU").catch(() => null);
+    if (gpu) {
+      activeDelegate = "GPU";
+      return gpu;
+    }
+    const cpu = await createLandmarker(wasm, model, "CPU").catch(() => null);
+    if (cpu) {
+      activeDelegate = "CPU";
+      return cpu;
+    }
+  }
   const cpu = await createLandmarker(wasm, model, "CPU").catch(() => null);
-  if (cpu) return cpu;
+  if (cpu) {
+    activeDelegate = "CPU";
+    return cpu;
+  }
+  activeDelegate = "GPU";
   return await createLandmarker(wasm, model, "GPU");
 }
 
@@ -95,11 +114,16 @@ function serialize(result: ReturnType<HandLandmarker["detectForVideo"]>): Detect
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const message = event.data;
   if (message.type === "init") {
+    preferVideo = message.mode === "video";
     void pickLandmarker(message.wasm, message.model)
       .then(async (instance) => {
         landmarker = instance;
-        imageLandmarker = await createImageLandmarker(message.wasm, message.model).catch(() => null);
-        self.postMessage({ type: "ready", delegate: (instance as unknown as { delegate?: string }).delegate ?? "unknown" });
+        imageLandmarker = preferVideo ? null : await createImageLandmarker(message.wasm, message.model).catch(() => null);
+        self.postMessage({
+          type: "ready",
+          delegate: activeDelegate,
+          mode: preferVideo ? "video" : "image",
+        });
       })
       .catch((error: unknown) => {
         self.postMessage({ type: "error", message: error instanceof Error ? error.message : String(error) });
@@ -117,9 +141,10 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   }
   const started = performance.now();
   try {
-    const result = imageLandmarker
-      ? imageLandmarker.detect(message.bitmap)
-      : landmarker.detectForVideo(message.bitmap, message.stamp);
+    const result =
+      preferVideo || !imageLandmarker
+        ? landmarker.detectForVideo(message.bitmap, message.stamp)
+        : imageLandmarker.detect(message.bitmap);
     self.postMessage({
       type: "result",
       id: message.id,

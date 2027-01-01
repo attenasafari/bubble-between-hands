@@ -177,6 +177,8 @@ export class HandTracker {
   lastDetectMs = 0;
   lastRawCount = 0;
   lastReject = "";
+  detectMode: "image" | "video" = "image";
+  detectDelegate = "unknown";
   lastRegion = { x: 0, y: 0, w: 1, h: 1 };
   lastFound: { x: number; y: number; score: number; n: number }[] = [];
   detectLog: Record<string, unknown>[] = [];
@@ -274,8 +276,10 @@ export class HandTracker {
       const worker = new Worker(new URL("./handWorker.ts", import.meta.url), { type: "module" });
       const ready = await new Promise<boolean>((resolve) => {
         const timer = window.setTimeout(() => resolve(false), 20000);
-        worker.onmessage = (event: MessageEvent<{ type: string }>) => {
+        worker.onmessage = (event: MessageEvent<{ type: string; delegate?: string; mode?: string }>) => {
           if (event.data?.type === "ready") {
+            this.detectDelegate = event.data.delegate ?? "unknown";
+            this.detectMode = event.data.mode === "video" ? "video" : "image";
             window.clearTimeout(timer);
             resolve(true);
           } else if (event.data?.type === "error") {
@@ -289,10 +293,13 @@ export class HandTracker {
           window.clearTimeout(timer);
           resolve(false);
         };
+        const detectMode = new URLSearchParams(location.search).get("detect") === "video" ? "video" : "image";
+        this.detectMode = detectMode;
         worker.postMessage({
           type: "init",
           wasm: publicAsset("mediapipe/wasm"),
           model: publicAsset("models/hand_landmarker.task"),
+          mode: detectMode,
         });
       });
       if (!ready) {
@@ -333,7 +340,7 @@ export class HandTracker {
         this.lastRetryAt = performance.now();
         this.recoverPass += 1;
       }
-      this.prepareDetectFrame(video, bothTracked ? 640 : 768);
+      this.prepareDetectFrame(video, this.detectWidth(bothTracked));
     }
     this.cacheDetectPixels();
     const started = performance.now();
@@ -507,7 +514,7 @@ export class HandTracker {
     if (!this.landmarker) return;
     const bothTracked = this.slots[0].present && this.slots[1].present;
     this.cacheFullSkin(video);
-    this.prepareDetectFrame(video, bothTracked ? 640 : 768);
+    this.prepareDetectFrame(video, this.detectWidth(bothTracked));
     this.lastVideoW = video.videoWidth || 1280;
     this.lastVideoH = video.videoHeight || 720;
     const started = performance.now();
@@ -943,6 +950,11 @@ export class HandTracker {
   private padMap = { x: 0, y: 0, w: 1, h: 1 };
   private cropMap = { x: 0, y: 0, w: 1, h: 1 };
 
+  private detectWidth(bothTracked: boolean): number {
+    if (this.detectMode === "video") return bothTracked ? 416 : 480;
+    return bothTracked ? 640 : 768;
+  }
+
   private prepareDetectFrame(video: HTMLVideoElement, width = 480): void {
     const srcW = video.videoWidth || 1280;
     const srcH = video.videoHeight || 720;
@@ -1089,21 +1101,35 @@ export class HandTracker {
       const speed = Math.hypot(current.vx, current.vy);
       const stale = this.lostFor[slot] > 0.08 || current.confidence < 0.55 || this.trackSkin(current) < 0.12;
       const maxJump = current.present
-        ? Math.max(
-            current.span * (stale ? 5.2 : 2.05),
-            speed * Math.max(dt, 0.12) * 3.6 + current.span * 0.8,
-            stale ? 520 : 168,
+        ? Math.min(
+            current.span * (stale ? 1.2 : 0.95) + 18,
+            Math.max(
+              current.span * (stale ? 1.05 : 0.72),
+              speed * Math.max(dt, 0.06) * 2.4 + 28,
+              stale ? 86 : 58,
+            ),
           )
         : 1e9;
-      if (current.present && best >= 0 && bestCost > maxJump) {
-        this.lastReject += ` jump${slot}:${Math.round(bestCost)}>${Math.round(maxJump)}`;
-        best = -1;
+      if (current.present && best >= 0) {
+        const palmJump = Math.hypot(raw[best].x - current.x, raw[best].y - current.y);
+        if (palmJump > maxJump || bestCost > maxJump * 1.35) {
+          this.lastReject += ` jump${slot}:${Math.round(palmJump)}>${Math.round(maxJump)}`;
+          best = -1;
+        }
       }
       const seen = this.lastSeen[slot];
-      if (!current.present && seen && this.lostFor[slot] < 0.28 && best >= 0 && raw[best].score < 0.7) {
+      if (!current.present && seen && this.lostFor[slot] < 0.45 && best >= 0) {
         const jump = Math.hypot(raw[best].x - seen.x, raw[best].y - seen.y);
-        if (jump > Math.max(420, seen.span * 5.2) && raw[best].score < 0.86) {
+        const limit = Math.max(96, seen.span * 1.45);
+        if (jump > limit && raw[best].score < 0.92) {
           this.lastReject += ` reacq${slot}:${Math.round(jump)}`;
+          best = -1;
+        }
+      }
+      if (!current.present && other.present && best >= 0) {
+        const pairGap = Math.hypot(raw[best].x - other.x, raw[best].y - other.y);
+        if (pairGap > Math.max(other.span, raw[best].span) * 4.4) {
+          this.lastReject += ` pair${slot}:${Math.round(pairGap)}`;
           best = -1;
         }
       }
@@ -1129,6 +1155,7 @@ export class HandTracker {
     }
     this.preventSwap();
     this.rejectCollapsedPair();
+    this.rejectSameRegionPair();
     this.rememberPair();
     if (this.slots[0].present && this.slots[1].present) this.hadPair = true;
   }
@@ -1229,8 +1256,8 @@ export class HandTracker {
       const filter = this.filters[slot];
       const speed = Math.hypot(this.rawVel[slot].x, this.rawVel[slot].y);
       const leadGain = speed > 80 ? 1 : 0.45;
-      const dx = clampLead(this.rawVel[slot].x * lead * leadGain, 120);
-      const dy = clampLead(this.rawVel[slot].y * lead * leadGain, 120);
+      const dx = clampLead(this.rawVel[slot].x * lead * leadGain, 28);
+      const dy = clampLead(this.rawVel[slot].y * lead * leadGain, 28);
       hand.x = filter.x.value + dx;
       hand.y = filter.y.value + dy;
       hand.tipX = filter.tipX.value + dx;
@@ -1271,6 +1298,7 @@ export class HandTracker {
       hand.vx = other.vx;
       hand.vy = other.vy;
       hand.present = true;
+      hand.confidence = Math.min(hand.confidence, 0.28);
       return;
     }
     if (this.lostFor[slot] < 0.1) {
@@ -1286,6 +1314,7 @@ export class HandTracker {
     }
     hand.vx *= 0.78;
     hand.vy *= 0.78;
+    hand.confidence = Math.min(hand.confidence, 0.28);
   }
 
   private preventSwap(): void {
@@ -1327,6 +1356,26 @@ export class HandTracker {
         this.lostFor[slot] = 1;
       }
     }
+  }
+
+  private rejectSameRegionPair(): void {
+    const left = this.slots[0];
+    const right = this.slots[1];
+    if (!left.present || !right.present) return;
+    const mean = meanLandmarkDistance(left, right);
+    const wristGap = dist(left.landmarks[0], right.landmarks[0]);
+    const palmGap = Math.hypot(left.x - right.x, left.y - right.y);
+    const span = Math.max(left.span, right.span);
+    const iou = boxIou(left.landmarks, right.landmarks);
+    const sameRegion = iou > 0.86 && mean < span * 0.46 && wristGap < span * 0.42 && palmGap < span * 0.5;
+    if (!sameRegion) return;
+    this.lastReject += ` region`;
+    const drop = left.confidence <= right.confidence ? 0 : 1;
+    this.lastSeen[drop] = { x: this.slots[drop].x, y: this.slots[drop].y, span: this.slots[drop].span };
+    this.slots[drop].present = false;
+    this.slots[drop].confidence = 0;
+    this.rawHands[drop].present = false;
+    this.lostFor[drop] = 1;
   }
 
   private rejectCollapsedPair(): void {

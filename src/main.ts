@@ -285,7 +285,22 @@ function frame(ts: number): void {
         rp: hands[1].present ? 1 : 0,
         cx: film?.cx ?? 0,
         cy: film?.cy ?? 0,
-        radius: film?.openness ?? 0,
+        midX: hands[0].present && hands[1].present ? (hands[0].x + hands[1].x) * 0.5 : 0,
+        midY: hands[0].present && hands[1].present ? (hands[0].y + hands[1].y) * 0.5 : 0,
+        centerOff:
+          film?.alive && hands[0].present && hands[1].present
+            ? Math.hypot(film.cx - (hands[0].x + hands[1].x) * 0.5, film.cy - (hands[0].y + hands[1].y) * 0.5)
+            : 0,
+        gap: hands[0].present && hands[1].present ? Math.hypot(hands[0].x - hands[1].x, hands[0].y - hands[1].y) : 0,
+        radius: film?.radius ?? 0,
+        sizeDelta:
+          film?.alive && telemetryFrames.at(-1)?.alive === 1
+            ? Math.abs((film.radius ?? 0) - (telemetryFrames.at(-1)?.radius ?? film.radius ?? 0))
+            : 0,
+        hole: film?.hole ?? 0,
+        fade: film?.fade ?? 0,
+        lc: hands[0].confidence,
+        rc: hands[1].confidence,
         leftAx: film?.leftAnchorX ?? 0,
         leftAy: film?.leftAnchorY ?? 0,
         rightAx: film?.rightAnchorX ?? 0,
@@ -293,9 +308,12 @@ function frame(ts: number): void {
         detectLag: Math.hypot((hands[0].x ?? 0) - (hands[0].rawX ?? 0), (hands[0].y ?? 0) - (hands[0].rawY ?? 0)),
         detectMs: tracker.lastDetectMs,
         rawN: tracker.lastRawCount,
+        detectVideo: tracker.detectMode === "video" ? 1 : 0,
+        frozen: film?.alive && (hands[0].confidence < 0.22 || hands[1].confidence < 0.22 || !(hands[0].present && hands[1].present)) ? 1 : 0,
         strain: film?.strain ?? 0,
         tension: film?.tension ?? 0,
         alive: film?.alive ? 1 : 0,
+        particles: world.particles.length,
       });
       if (telemetryFrames.length > 4000) telemetryFrames.shift();
     }

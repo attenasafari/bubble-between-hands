@@ -13,6 +13,7 @@ function makeHand(x: number, y: number, span: number, tilt: number): HandPointer
   hand.openness = 0.85;
   hand.rawX = x;
   hand.rawY = y;
+  hand.confidence = 1;
   fillDemoLandmarks(hand, hand.openness, tilt);
   return hand;
 }
