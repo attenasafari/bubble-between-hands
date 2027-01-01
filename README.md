@@ -2,7 +2,7 @@
 
 Live: https://attenasafari.github.io/bubble-between-hands/
 
-A playful webcam soap-film toy. Hold a hand up, slowly open the palm, and a film forms in the hand. Close the palm to shrink it, stretch it far, and it pops. Mouse and touch demo mode works without a camera: move the pointer, then scroll or drag up to open the simulated palm.
+A playful webcam soap-bubble toy. Bring both palms together to birth a small bubble, then pull apart to grow it. The bubble floats between the hands and pops when a palm reaches the side of the frame. Mouse and touch demo mode works without a camera: drag sideways to pull the simulated palms apart.
 
 ## Run
 

@@ -152,14 +152,14 @@ export class HandTracker {
       hand.openness = raw.openness;
       hand.landmarks = raw.landmarks.map((point) => ({ x: point.x, y: point.y }));
     } else {
-      hand.x = expSmooth(hand.x, raw.x, dt, 0.055);
-      hand.y = expSmooth(hand.y, raw.y, dt, 0.055);
-      hand.tipX = expSmooth(hand.tipX, raw.tipX, dt, 0.05);
-      hand.tipY = expSmooth(hand.tipY, raw.tipY, dt, 0.05);
-      hand.openness = expSmooth(hand.openness, raw.openness, dt, 0.09);
+      hand.x = expSmooth(hand.x, raw.x, dt, 0.12);
+      hand.y = expSmooth(hand.y, raw.y, dt, 0.12);
+      hand.tipX = expSmooth(hand.tipX, raw.tipX, dt, 0.11);
+      hand.tipY = expSmooth(hand.tipY, raw.tipY, dt, 0.11);
+      hand.openness = expSmooth(hand.openness, raw.openness, dt, 0.14);
       for (let i = 0; i < 21; i += 1) {
-        hand.landmarks[i].x = expSmooth(hand.landmarks[i].x, raw.landmarks[i].x, dt, 0.05);
-        hand.landmarks[i].y = expSmooth(hand.landmarks[i].y, raw.landmarks[i].y, dt, 0.05);
+        hand.landmarks[i].x = expSmooth(hand.landmarks[i].x, raw.landmarks[i].x, dt, 0.12);
+        hand.landmarks[i].y = expSmooth(hand.landmarks[i].y, raw.landmarks[i].y, dt, 0.12);
       }
       const inv = 1 / Math.max(dt, 0.001);
       hand.vx = expSmooth(hand.vx, (hand.x - prevX) * inv, dt, 0.04);
