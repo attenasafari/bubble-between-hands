@@ -194,7 +194,7 @@ export class FilmWorld {
     let targetX = (leftAnchor.x + rightAnchor.x) * 0.5;
     let targetY = (leftAnchor.y + rightAnchor.y) * 0.5 + bob;
     targetX = clamp(targetX, Math.min(left.x, right.x) - span * 0.15, Math.max(left.x, right.x) + span * 0.15);
-    targetY = clamp(targetY, Math.min(left.y, right.y) - span * 0.95, Math.max(left.y, right.y) + span * 0.28);
+    targetY = clamp(targetY, Math.min(left.y, right.y) - span * 0.85, Math.max(left.y, right.y) + span * 0.08);
     targetX = targetX * 0.72 + palmMidX * 0.28;
     targetY = targetY * 0.72 + palmMidY * 0.28;
     const followCenter = 1 - Math.exp(-dt * (reducedMotion ? 36 : 48));
@@ -202,6 +202,8 @@ export class FilmWorld {
     const prevCy = film.cy;
     film.cx += (targetX - film.cx) * followCenter;
     film.cy += (targetY - film.cy) * followCenter;
+    film.cx = clamp(film.cx, Math.min(left.x, right.x) - span * 0.18, Math.max(left.x, right.x) + span * 0.18);
+    film.cy = clamp(film.cy, Math.min(left.y, right.y) - span * 0.9, Math.max(left.y, right.y) + span * 0.12);
     film.vx = (film.cx - prevCx) / Math.max(dt, 0.001);
     film.vy = (film.cy - prevCy) / Math.max(dt, 0.001);
 
@@ -262,7 +264,7 @@ export class FilmWorld {
     film.cy = clamp(
       (leftAnchor.y + rightAnchor.y) * 0.5,
       Math.min(left.y, right.y) - span * 0.9,
-      Math.max(left.y, right.y) + span * 0.22,
+      Math.max(left.y, right.y) + span * 0.08,
     );
     film.vx = 0;
     film.vy = 0;
@@ -511,7 +513,7 @@ function handsShareSkin(a: HandPointer, b: HandPointer): boolean {
   for (let i = 0; i < 21; i += 1) sum += dist(a.landmarks[i], b.landmarks[i]);
   const mean = sum / 21;
   const wrist = dist(a.landmarks[0], b.landmarks[0]);
-  return mean < 26 || (wrist < 28 && dist(a, b) < 40);
+  return mean < 18 || (wrist < 22 && mean < 26);
 }
 
 function wrapAngle(value: number): number {

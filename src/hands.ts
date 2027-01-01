@@ -91,7 +91,18 @@ function plausibleHand(hand: RawHand, canvasW: number, canvasH: number): boolean
     const reach = dist(hand.landmarks[tip], wrist);
     if (reach > hand.span * 0.55 && reach < hand.span * 3.6) structured += 1;
   }
-  return structured >= 2;
+  if (structured < 3) return false;
+  let chains = 0;
+  for (const base of [5, 9, 13, 17]) {
+    const mcp = hand.landmarks[base];
+    const pip = hand.landmarks[base + 1];
+    const dip = hand.landmarks[base + 2];
+    const tip = hand.landmarks[base + 3];
+    const bones = dist(mcp, pip) > 3 && dist(pip, dip) > 2.5 && dist(dip, tip) > 2.5;
+    const outward = dist(tip, wrist) > dist(mcp, wrist) * 0.9;
+    if (bones && outward) chains += 1;
+  }
+  return chains >= 3;
 }
 
 export class HandTracker {
@@ -222,7 +233,7 @@ export class HandTracker {
     const handed = result.handedness ?? [];
     for (let i = 0; i < result.landmarks.length; i += 1) {
       const category = handed[i]?.[0];
-      if (this.skinSupport(result.landmarks[i]) < 0.34) continue;
+      if (this.skinSupport(result.landmarks[i]) < 0.28) continue;
       const mapped = rawFromLandmarks(
         mapLandmarks(result.landmarks[i], videoW, videoH, canvasW, canvasH),
         category?.score ?? 0.7,
@@ -387,21 +398,7 @@ export class HandTracker {
   }
 
   private holdOrPredict(dt: number): void {
-    const step = Math.min(dt, 0.02);
-    for (const slot of [0, 1]) {
-      const hand = this.slots[slot];
-      if (!hand.present) continue;
-      const dx = clampLead(hand.vx * step * 0.42, 6);
-      const dy = clampLead(hand.vy * step * 0.42, 6);
-      hand.x += dx;
-      hand.y += dy;
-      hand.tipX += dx;
-      hand.tipY += dy;
-      for (const point of hand.landmarks) {
-        point.x += dx;
-        point.y += dy;
-      }
-    }
+    void dt;
   }
 
   private predictSlot(slot: number, dt: number): void {
@@ -476,9 +473,8 @@ function handsOverlap(
   const mean = meanLandmarkDistance(a, b);
   const wristGap = dist(a.landmarks[0], b.landmarks[0]);
   const palmGap = Math.hypot(a.x - b.x, a.y - b.y);
-  if (mean < 26 || wristGap < 28) return true;
-  if (mean < 38 && wristGap < 40) return true;
-  return boxIou(a.landmarks, b.landmarks) > 0.86 && wristGap < 36 && palmGap < 42;
+  if (mean < 18 || (wristGap < 22 && mean < 26)) return true;
+  return boxIou(a.landmarks, b.landmarks) > 0.92 && wristGap < 26 && palmGap < 32;
 }
 
 function boxIou(a: Landmark[], b: Landmark[]): number {
@@ -517,7 +513,7 @@ function skinLike(r: number, g: number, b: number): boolean {
   if (y < 36 && chroma < 18) return false;
   const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
   const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-  return cr > 130 && cr < 182 && cb > 74 && cb < 138 && r + 6 >= b;
+  return cr > 134 && cr < 180 && cb > 78 && cb < 132 && r >= g + 4 && r >= b + 12;
 }
 
 function publicAsset(path: string): string {
