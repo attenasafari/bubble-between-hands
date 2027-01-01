@@ -67,7 +67,7 @@ function rawFromLandmarks(landmarks: Landmark[], score: number, label: string): 
 }
 
 function plausibleHand(hand: RawHand, canvasW: number, canvasH: number): boolean {
-  if (hand.score < 0.52) return false;
+  if (hand.score < 0.46) return false;
   if (hand.span < 22) return false;
   if (hand.x < -12 || hand.y < -12 || hand.x > canvasW + 12 || hand.y > canvasH + 12) return false;
   let minX = Infinity;
@@ -195,7 +195,7 @@ export class HandTracker {
     }
 
     const raw = this.collectHands(result, video, canvasW, canvasH);
-    if (raw.length === 0 && now - this.lastRetryAt > 180) {
+    if (raw.length < 2 && now - this.lastRetryAt > 160) {
       this.lastRetryAt = now;
       this.prepareDetectFrame(video, 640);
       this.detectStamp += 1;
@@ -278,7 +278,7 @@ export class HandTracker {
         if (other.present && handsOverlap(other, raw[i])) continue;
         let cost = current.present ? dist(current, raw[i]) : slot === 0 ? raw[i].x : -raw[i].x;
         if (this.labels[slot] && raw[i].label && this.labels[slot] !== raw[i].label) cost += 70;
-        if (raw[i].score < 0.58) cost += 28;
+        if (raw[i].score < 0.5) cost += 28;
         if (cost < bestCost) {
           bestCost = cost;
           best = i;
@@ -442,9 +442,9 @@ function handsOverlap(
   const mean = meanLandmarkDistance(a, b);
   const wristGap = dist(a.landmarks[0], b.landmarks[0]);
   const palmGap = Math.hypot(a.x - b.x, a.y - b.y);
-  if (mean < 34 || wristGap < 32) return true;
-  if (mean < 52 && wristGap < 58 && palmGap < 64) return true;
-  return boxIou(a.landmarks, b.landmarks) > 0.74 && palmGap < 78;
+  if (mean < 26 || wristGap < 28) return true;
+  if (mean < 38 && wristGap < 40) return true;
+  return boxIou(a.landmarks, b.landmarks) > 0.86 && wristGap < 36 && palmGap < 42;
 }
 
 function boxIou(a: Landmark[], b: Landmark[]): number {
@@ -489,8 +489,8 @@ async function createLandmarker(delegate: "GPU" | "CPU"): Promise<HandLandmarker
     },
     runningMode: "VIDEO",
     numHands: 2,
-    minHandDetectionConfidence: 0.55,
-    minHandPresenceConfidence: 0.48,
-    minTrackingConfidence: 0.48,
+    minHandDetectionConfidence: 0.46,
+    minHandPresenceConfidence: 0.42,
+    minTrackingConfidence: 0.42,
   });
 }

@@ -170,9 +170,9 @@ void main() {
   }
 
   color *= 0.92 + uExposure * 0.14;
-  float alpha = 0.14 + fresnel * 0.34 + rim * 0.16 + n * 0.025;
-  alpha *= 0.8 + uIris * 0.14;
-  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.74));
+  float alpha = 0.22 + fresnel * 0.36 + rim * 0.18 + n * 0.03;
+  alpha *= 0.82 + uIris * 0.14;
+  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.8));
 }
 `;
 
