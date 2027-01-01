@@ -44,9 +44,9 @@ void main() {
     color = mix(vec3(0.165, 0.125, 0.220), vec3(0.051, 0.071, 0.094), g);
     color = mix(vec3(0.165, 0.125, 0.220), color, smoothstep(0.0, 0.48, g));
   }
-  color *= 1.0 - uDim * 0.28;
-  float vig = smoothstep(0.28, 0.92, length((vWorld / uRes) - vec2(0.5, 0.48)));
-  color *= 1.0 - vig * 0.16;
+  color *= 1.0 - uDim * (uWebcam > 0.5 ? 0.06 : 0.16);
+  float vig = smoothstep(0.34, 0.96, length((vWorld / uRes) - vec2(0.5, 0.48)));
+  color *= 1.0 - vig * (uWebcam > 0.5 ? 0.04 : 0.1);
   gl_FragColor = vec4(color, 1.0);
 }
 `;
@@ -68,6 +68,8 @@ uniform float uRupture;
 uniform float uExposure;
 uniform float uDim;
 uniform float uWebcam;
+uniform vec2 uLeftContact;
+uniform vec2 uRightContact;
 varying vec2 vWorld;
 
 float hash(vec2 p) {
@@ -130,49 +132,59 @@ void main() {
   thickness = max(24.0, thickness);
 
   vec2 dir = normalize(local + 0.0001);
-  float lens = (0.13 + fresnel * 0.2 + r * r * 0.14 + n * 0.02);
-  vec2 warp = vec2(dir.x, -dir.y) * lens;
-  vec2 uvR = clamp(uv + warp * 1.16, 0.001, 0.999);
-  vec2 uvG = clamp(uv + warp, 0.001, 0.999);
-  vec2 uvB = clamp(uv + warp * 0.84, 0.001, 0.999);
+  float lensPx = uRadius * (1.18 + fresnel * 0.74 + r * r * 0.46 + n * 0.08);
+  vec2 warp = vec2(dir.x * lensPx / uRes.x, -dir.y * lensPx / uRes.y);
+  vec2 uvR = clamp(uv + warp * 1.22, 0.001, 0.999);
+  vec2 uvG = clamp(uv + warp * 1.0, 0.001, 0.999);
+  vec2 uvB = clamp(uv + warp * 0.78, 0.001, 0.999);
   vec3 bg = vec3(
     texture2D(uBg, uvR).r,
     texture2D(uBg, uvG).g,
     texture2D(uBg, uvB).b
   );
-  bg = mix(bg, bg * (0.98 + uExposure * 0.08) + 0.008, 0.18);
+  vec3 rawBg = texture2D(uBg, uv).rgb;
+  bg = mix(rawBg, bg, 1.0);
+  float sceneLuma = dot(rawBg, vec3(0.299, 0.587, 0.114));
+  bg = mix(bg, bg * (0.98 + uExposure * 0.06) + sceneLuma * 0.008, 0.08);
   if (uWebcam > 0.5) {
-    bg *= 1.0 - uDim * 0.28;
-    float vig = smoothstep(0.28, 0.92, length((vWorld / uRes) - vec2(0.5, 0.48)));
-    bg *= 1.0 - vig * 0.16;
+    bg *= 1.0 - uDim * 0.04;
+    float vig = smoothstep(0.34, 0.96, length((vWorld / uRes) - vec2(0.5, 0.48)));
+    bg *= 1.0 - vig * 0.03;
   }
   vec3 film = thinFilm(thickness, max(0.18, nz));
 
-  float filmAmt = (0.1 + fresnel * 0.42 + n * 0.04 + uTension * 0.08) * uIris;
+  float rim = smoothstep(0.62, 0.995, r);
+  float filmAmt = (0.16 + fresnel * 0.42 + rim * 0.46 + n * 0.03 + uTension * 0.16) * uIris;
   vec3 color = mix(bg, film, filmAmt);
-  color += film * fresnel * 0.12 * uIris;
+  color = mix(color, bg, (1.0 - fresnel) * 0.08);
+  color += film * (fresnel * 0.12 + rim * 0.2) * uIris;
 
-  vec2 light = normalize(vec2(-0.38, -0.82) + uVel * 0.0006);
-  float ndotl = max(0.0, dot(normalize(vec3(local, nz + 0.12)), normalize(vec3(light, 0.9))));
-  float spec = pow(ndotl, 128.0);
-  float bloom = pow(ndotl, 16.0);
-  color += vec3(1.0, 0.995, 0.98) * spec * (0.48 + uExposure * 0.14);
-  color += vec3(1.0, 0.98, 0.95) * bloom * 0.04;
+  vec2 light = normalize(vec2(-0.36, -0.84) + uVel * 0.0006);
+  float ndotl = max(0.0, dot(normalize(vec3(local, nz + 0.1)), normalize(vec3(light, 0.92))));
+  float spec = pow(ndotl, 220.0);
+  float bloom = pow(ndotl, 18.0);
+  color += vec3(1.0, 0.995, 0.98) * spec * (0.86 + uExposure * 0.16);
+  color += vec3(1.0, 0.985, 0.96) * bloom * 0.11;
 
-  float rim = smoothstep(0.84, 0.995, r);
-  color += film * rim * 0.28 * uIris;
-  color *= 1.0 - smoothstep(0.35, 1.05, local.y) * 0.05;
-  color *= 1.0 - rim * 0.08;
+  color += film * rim * 0.22 * uIris;
+  color *= 1.0 - smoothstep(0.4, 1.08, local.y) * 0.03;
+  color *= 1.0 - rim * 0.04;
+
+  float leftNear = 1.0 - smoothstep(uRadius * 0.04, uRadius * 0.48, distance(vWorld, uLeftContact));
+  float rightNear = 1.0 - smoothstep(uRadius * 0.04, uRadius * 0.48, distance(vWorld, uRightContact));
+  float contactBand = max(leftNear, rightNear) * smoothstep(0.18, 0.98, r);
+  color *= 1.0 - contactBand * 0.34;
+  color += film * contactBand * 0.16 * uIris;
 
   if (uHole > 0.001) {
     float rimHole = 1.0 - smoothstep(0.0, 0.22, delta - uHole * 3.14159265);
-    color += vec3(0.95, 0.97, 1.0) * rimHole * 0.32;
+    color += vec3(0.95, 0.97, 1.0) * rimHole * 0.24;
   }
 
-  color *= 0.94 + uExposure * 0.12;
-  float alpha = 0.7 + fresnel * 0.16 + rim * 0.08 + n * 0.02;
-  alpha *= 0.92 + uIris * 0.06;
-  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.94));
+  color *= 0.97 + uExposure * 0.08;
+  float alpha = 0.28 + fresnel * 0.36 + rim * 0.38 + n * 0.015 + contactBand * 0.12;
+  alpha *= 0.94 + uIris * 0.04;
+  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.92));
 }
 `;
 
@@ -199,6 +211,7 @@ export class FilmRenderer {
   private height = 1;
   private dpr = 1;
   private exposure = 0.7;
+  private additive = false;
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext("webgl", { alpha: false, antialias: true, premultipliedAlpha: false });
@@ -217,6 +230,7 @@ export class FilmRenderer {
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    this.additive = false;
   }
 
   resize(width: number, height: number, dpr: number): void {
@@ -237,6 +251,7 @@ export class FilmRenderer {
       if ((film.alive || film.retract > 0) && film.contour.length > 2) {
         this.drawContact(scene, film);
         this.drawFilm(scene, film);
+        this.drawContactRim(film);
         this.drawSpill(scene, film);
       }
     }
@@ -245,7 +260,7 @@ export class FilmRenderer {
   }
 
   private uploadBackground(scene: Scene): void {
-    const maxW = 960;
+    const maxW = 1080;
     const scale = Math.min(1, maxW / Math.max(1, scene.width));
     const w = Math.max(2, Math.floor(scene.width * scale));
     const h = Math.max(2, Math.floor(scene.height * scale));
@@ -260,7 +275,7 @@ export class FilmRenderer {
       ctx.scale(-1, 1);
       drawCover(ctx, scene.video, w, h);
       ctx.restore();
-      if ((scene.time * 8) % 1 < 0.2) this.sampleExposure();
+      if ((scene.time * 4) % 1 < 0.12) this.sampleExposure();
     } else {
       const sky = ctx.createLinearGradient(0, 0, 0, h);
       sky.addColorStop(0, "#2a2038");
@@ -279,7 +294,7 @@ export class FilmRenderer {
   private sampleExposure(): void {
     const w = this.scratch.width;
     const h = this.scratch.height;
-    const sample = this.scratchCtx.getImageData(Math.floor(w * 0.35), Math.floor(h * 0.28), 24, 18).data;
+    const sample = this.scratchCtx.getImageData(Math.floor(w * 0.28), Math.floor(h * 0.42), 28, 20).data;
     let sum = 0;
     for (let i = 0; i < sample.length; i += 4) sum += (sample[i] + sample[i + 1] + sample[i + 2]) / 3;
     this.exposure = Math.min(1, Math.max(0.28, sum / (sample.length / 4) / 255));
@@ -313,42 +328,41 @@ export class FilmRenderer {
   }
 
   private drawContact(scene: Scene, film: SoapFilm): void {
-    const anchors = [
-      { x: film.leftAnchorX, y: film.leftAnchorY },
-      { x: film.rightAnchorX, y: film.rightAnchorY },
-    ];
-    for (const point of anchors) {
-      const reach = Math.max(18, film.radius * 0.28);
-      this.drawSoftDisk(point.x, point.y + 2, reach, [0.08, 0.055, 0.04], 0.16);
-    }
     const contacts = [...film.leftContacts, ...film.rightContacts];
     for (const point of contacts) {
       const near = Math.hypot(point.x - film.cx, point.y - film.cy);
-      if (Math.abs(near - film.radius) > film.radius * 0.42) continue;
-      const reach = Math.max(10, film.radius * 0.12);
-      this.drawSoftDisk(point.x, point.y + 1.2, reach, [0.07, 0.048, 0.036], 0.13);
+      if (near > film.radius * 1.55) continue;
+      const reach = Math.max(12, Math.min(26, film.radius * 0.18));
+      this.drawSoftDisk(point.x, point.y + 1.6, reach, [0.04, 0.024, 0.016], 0.34);
     }
     void scene;
   }
 
+  private drawContactRim(film: SoapFilm): void {
+    const contacts = [...film.leftContacts, ...film.rightContacts];
+    for (const point of contacts) {
+      const near = Math.hypot(point.x - film.cx, point.y - film.cy);
+      if (near > film.radius * 1.5) continue;
+      const reach = Math.max(7, Math.min(13, film.radius * 0.08));
+      this.drawSoftDisk(point.x, point.y + 0.3, reach, [0.04, 0.022, 0.014], 0.1);
+    }
+  }
+
   private drawSpill(scene: Scene, film: SoapFilm): void {
-    const gl = this.gl;
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     const phase = film.swirl * 1.7 + scene.time * 0.8;
     const tint: [number, number, number] = [
-      0.72 + 0.22 * Math.sin(phase),
-      0.78 + 0.16 * Math.sin(phase + 2.1),
-      0.86 + 0.12 * Math.sin(phase + 4.2),
+      0.62 + 0.16 * Math.sin(phase),
+      0.7 + 0.12 * Math.sin(phase + 2.1),
+      0.78 + 0.1 * Math.sin(phase + 4.2),
     ];
     const contacts = [...film.leftContacts, ...film.rightContacts];
     for (const point of contacts) {
       const near = Math.hypot(point.x - film.cx, point.y - film.cy);
-      const falloff = Math.max(0, 1 - Math.abs(near - film.radius) / Math.max(18, film.radius * 0.38));
-      if (falloff <= 0.12) continue;
-      const radius = Math.max(12, film.radius * 0.16) * (0.8 + falloff * 0.3);
-      this.drawSoftDisk(point.x, point.y, radius, tint, 0.08 * falloff, true);
+      const falloff = Math.max(0, 1 - Math.abs(near - film.radius) / Math.max(16, film.radius * 0.34));
+      if (falloff <= 0.18) continue;
+      const radius = Math.max(16, Math.min(40, film.radius * 0.3)) * (0.9 + falloff * 0.16);
+      this.drawSoftDisk(point.x, point.y, radius, tint, 0.2 * falloff, true);
     }
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
 
   private drawDebug(scene: Scene): void {
@@ -415,6 +429,8 @@ export class FilmRenderer {
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uExposure"), this.exposure);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uDim"), scene.dim);
     gl.uniform1f(gl.getUniformLocation(this.filmProg, "uWebcam"), scene.webcam ? 1 : 0);
+    gl.uniform2f(gl.getUniformLocation(this.filmProg, "uLeftContact"), film.leftAnchorX, film.leftAnchorY);
+    gl.uniform2f(gl.getUniformLocation(this.filmProg, "uRightContact"), film.rightAnchorX, film.rightAnchorY);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
     gl.uniform1i(gl.getUniformLocation(this.filmProg, "uBg"), 0);
@@ -438,10 +454,19 @@ export class FilmRenderer {
     alpha: number,
     additive = false,
   ): void {
-    const rings = 4;
+    const gl = this.gl;
+    if (additive !== this.additive) {
+      gl.blendFunc(gl.SRC_ALPHA, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+      this.additive = additive;
+    }
+    const rings = 3;
     for (let i = rings; i >= 1; i -= 1) {
       const t = i / rings;
       this.drawFan(circlePoints(x, y, radius * t, 16), x, y, color, alpha * (additive ? 0.55 : 0.42) * (1.15 - t * 0.35));
+    }
+    if (this.additive) {
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      this.additive = false;
     }
   }
 

@@ -6,17 +6,31 @@ export const TIP_IDS = [4, 8, 12, 16, 20];
 export const BASE_IDS = [1, 5, 9, 13, 17];
 
 export function palmCenter(landmarks: Landmark[]): { x: number; y: number } {
-  let x = 0;
-  let y = 0;
-  for (const id of PALM_IDS) {
-    x += landmarks[id].x;
-    y += landmarks[id].y;
+  const wrist = landmarks[0];
+  let x = wrist.x * 0.18;
+  let y = wrist.y * 0.18;
+  for (const id of [5, 9, 13, 17]) {
+    x += landmarks[id].x * 0.205;
+    y += landmarks[id].y * 0.205;
   }
-  return { x: x / PALM_IDS.length, y: y / PALM_IDS.length };
+  return { x, y };
 }
 
 export function palmSize(landmarks: Landmark[]): number {
-  return Math.max(22, dist(landmarks[0], landmarks[9]));
+  const wristReach = dist(landmarks[0], landmarks[9]);
+  const palmWidth = dist(landmarks[5], landmarks[17]);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of landmarks) {
+    minX = Math.min(minX, point.x);
+    minY = Math.min(minY, point.y);
+    maxX = Math.max(maxX, point.x);
+    maxY = Math.max(maxY, point.y);
+  }
+  const box = Math.hypot(maxX - minX, maxY - minY);
+  return Math.max(22, wristReach, palmWidth * 0.92, box * 0.36);
 }
 
 export function measureOpenness(landmarks: Landmark[]): number {
@@ -50,20 +64,49 @@ export function facingContacts(
   const len = Math.hypot(dirX, dirY) || 1;
   const nx = dirX / len;
   const ny = dirY / len;
-  const mid = { x: (hand.x + toward.x) * 0.5, y: (hand.y + toward.y) * 0.5 };
-  const scored: { point: Landmark; score: number }[] = [];
+  const scored: { point: Landmark; score: number; proj: number; id: number }[] = [];
   for (const id of ids) {
     const point = hand.landmarks[id];
     const proj = (point.x - hand.x) * nx + (point.y - hand.y) * ny;
-    if (len > hand.span * 0.7 && proj < -hand.span * 0.02) continue;
-    if (point.y > hand.y + hand.span * 0.72 && point.y > toward.y + hand.span * 0.35) continue;
+    if (len > hand.span * 0.28 && proj < -hand.span * 0.02) continue;
     const closeness = dist(point, toward);
-    const towardGap = dist(point, mid);
-    scored.push({ point, score: closeness * 0.62 + towardGap * 0.55 - proj * 0.4 });
+    const palmPad = id === 5 || id === 9 || id === 13 || id === 17 ? -hand.span * 0.4 : 0;
+    const fingerPad = id === 4 || id === 8 || id === 12 || id === 16 || id === 20 ? -hand.span * 0.48 : 0;
+    const knuckle = id === 6 || id === 7 || id === 10 || id === 11 || id === 14 || id === 15 || id === 18 || id === 19 ? -hand.span * 0.16 : 0;
+    const wristPenalty = id <= 2 ? hand.span * 0.7 : 0;
+    scored.push({
+      point,
+      proj,
+      id,
+      score: closeness * 0.62 - proj * 1.55 + palmPad + fingerPad + knuckle + wristPenalty,
+    });
   }
   if (scored.length === 0) return [{ x: hand.x, y: hand.y }];
   scored.sort((a, b) => a.score - b.score);
-  return scored.slice(0, 8).map((item) => item.point);
+  const picked: Landmark[] = [];
+  const bands = [
+    scored.filter((item) => item.point.y < hand.y - hand.span * 0.06),
+    scored.filter((item) => Math.abs(item.point.y - hand.y) <= hand.span * 0.28),
+    scored.filter((item) => item.point.y > hand.y + hand.span * 0.06),
+  ];
+  for (const band of bands) {
+    const best = band[0];
+    if (!best) continue;
+    if (picked.some((kept) => dist(kept, best.point) < hand.span * 0.08)) continue;
+    picked.push({ x: best.point.x, y: best.point.y });
+  }
+  for (const item of scored) {
+    if (picked.length >= 6) break;
+    if (picked.some((kept) => dist(kept, item.point) < hand.span * 0.08)) continue;
+    picked.push({ x: item.point.x, y: item.point.y });
+  }
+  const palmPad = hand.landmarks[9] ?? { x: hand.x, y: hand.y };
+  if (!picked.some((kept) => dist(kept, palmPad) < hand.span * 0.1)) {
+    picked.push({ x: palmPad.x, y: palmPad.y });
+  }
+  if (picked.length === 0) return [{ x: hand.x, y: hand.y }];
+  picked.sort((a, b) => a.y - b.y);
+  return picked.slice(0, 6);
 }
 
 export function handInsideFrame(
@@ -73,14 +116,15 @@ export function handInsideFrame(
   margin = 2,
 ): boolean {
   if (!hand.present) return false;
-  if (hand.x < -margin || hand.y < -margin || hand.x > width + margin || hand.y > height + margin) {
+  const slack = Math.max(margin, hand.span * 0.18, 12);
+  if (hand.x < -slack || hand.y < -slack || hand.x > width + slack || hand.y > height + slack) {
     return false;
   }
   let inside = 0;
   for (const point of hand.landmarks) {
-    if (point.x >= -16 && point.y >= -16 && point.x <= width + 16 && point.y <= height + 16) inside += 1;
+    if (point.x >= -40 && point.y >= -40 && point.x <= width + 40 && point.y <= height + 40) inside += 1;
   }
-  return inside >= 11;
+  return inside >= 8;
 }
 
 export function contactCentroid(points: Landmark[]): Landmark {

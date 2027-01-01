@@ -6,6 +6,13 @@ import { HandTracker } from "./hands.ts";
 import { drawIdlePreview, FilmRenderer } from "./render.ts";
 import type { PlayMode, Settings } from "./types.ts";
 
+const nativeError = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+  const text = args.map((arg) => String(arg)).join(" ");
+  if (text.includes("Created TensorFlow Lite XNNPACK delegate")) return;
+  nativeError(...args);
+};
+
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
 const video = document.querySelector<HTMLVideoElement>("#webcam")!;
 const startEl = document.querySelector<HTMLElement>("#start")!;
@@ -54,10 +61,30 @@ if (telemetryOn) {
   (window as unknown as { __bubbleTelemetry: { frames: Record<string, number>[] } }).__bubbleTelemetry = {
     frames: telemetryFrames,
   };
+  (window as unknown as { __handDebug: () => string }).__handDebug = () => tracker.lastReject;
+  (window as unknown as { __handRaw: () => unknown }).__handRaw = () => ({
+    region: tracker.lastRegion,
+    found: tracker.lastFound,
+    log: tracker.detectLog.slice(-8),
+    raw: tracker.hands.map((hand, index) => ({
+      present: hand.present,
+      x: tracker.rawHands[index].x,
+      y: tracker.rawHands[index].y,
+      rawX: hand.rawX,
+      rawY: hand.rawY,
+    })),
+  });
+  (window as unknown as { __handPose: () => unknown }).__handPose = () =>
+    tracker.hands.map((hand) => ({
+      present: hand.present,
+      x: hand.x,
+      y: hand.y,
+      landmarks: hand.landmarks.map((point) => ({ x: point.x, y: point.y })),
+    }));
 }
 
 function resize(): void {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
   width = window.innerWidth;
   height = window.innerHeight;
   canvas.width = Math.floor(width * dpr);
@@ -212,7 +239,7 @@ function bindUi(): void {
 }
 
 function frame(ts: number): void {
-  const dt = Math.min(0.1, Math.max(0.001, (ts - lastTs) / 1000));
+  const dt = Math.min(0.12, Math.max(0.001, (ts - lastTs) / 1000));
   lastTs = ts;
   const time = ts / 1000;
 
@@ -259,8 +286,13 @@ function frame(ts: number): void {
         cx: film?.cx ?? 0,
         cy: film?.cy ?? 0,
         radius: film?.openness ?? 0,
+        leftAx: film?.leftAnchorX ?? 0,
+        leftAy: film?.leftAnchorY ?? 0,
+        rightAx: film?.rightAnchorX ?? 0,
+        rightAy: film?.rightAnchorY ?? 0,
         detectLag: Math.hypot((hands[0].x ?? 0) - (hands[0].rawX ?? 0), (hands[0].y ?? 0) - (hands[0].rawY ?? 0)),
         detectMs: tracker.lastDetectMs,
+        rawN: tracker.lastRawCount,
         strain: film?.strain ?? 0,
         tension: film?.tension ?? 0,
         alive: film?.alive ? 1 : 0,
